@@ -63,4 +63,26 @@ var _ = Describe("CreateKafkaResultDeliverer topic naming (golden master)", func
 	It("is unprefixed for an empty TopicPrefix", func() {
 		Expect(deliver(base.TopicPrefix(""))).To(Equal("agent-task-v1-request"))
 	})
+
+	It("stamps last_result_status so the executor can tell done from a no-op", func() {
+		// agent-task-executor parks a succeeded Job back to planning when the
+		// delivered task carries no last_result_status — it cannot distinguish a
+		// deliberate park from a run that never wrote the field. The Kafka path
+		// must stamp it, and a Done result is the one value that closes the record.
+		deliverer := factory.CreateKafkaResultDeliverer(
+			fakeProducer,
+			"",
+			agentlib.TaskIdentifier("task-1"),
+			"---\nstatus: in_progress\n---\n\n# Task\n\nbody\n",
+			currentDateTime,
+		)
+		Expect(deliverer.DeliverResult(ctx, agentlib.AgentResultInfo{
+			Status: agentlib.AgentStatusDone,
+			Output: "# Task\n\nbody",
+		})).To(Succeed())
+		_, msg := fakeProducer.SendMessageArgsForCall(0)
+		value, err := msg.Value.Encode()
+		Expect(err).To(BeNil())
+		Expect(string(value)).To(ContainSubstring(`"last_result_status":"done"`))
+	})
 })

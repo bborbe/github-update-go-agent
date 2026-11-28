@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - fix: stamp `targetVault` on every fleet-scan `CreateCommand` from the lane's `TARGET_VAULT` env — the controller writes a create-task command only when it names a vault, so an unstamped command was consumed and silently dropped, leaving a run that logged `filed=2` with nothing reaching the vault and the canary count unable to move
+- fix: bump `bborbe/agent` to v0.150.0 so the Kafka result path stamps `last_result_status` — without it `agent-task-executor` cannot tell a finished run from a no-op, re-drove the record until `park_redrive_cap`, then parked it back to `phase: planning` / `status: hold` and re-armed the `UnreachablePhase` alert on every night; a new delivery test pins the stamped value so the claim and the code cannot drift again
 
 ## v0.28.3
 
