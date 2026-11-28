@@ -41,6 +41,17 @@ import (
 // agentName is the identity string used for Prometheus metric grouping and logging.
 const agentName = "github-update-go-agent"
 
+// fleetScanTaskType is the task type whose runs must emit a `scanned=` line.
+const fleetScanTaskType = "github-fleet-scan"
+
+// fleetScanResultStatus renders a run's status for the no-line error message.
+func fleetScanResultStatus(result *agentlib.Result) string {
+	if result == nil {
+		return "none"
+	}
+	return string(result.Status)
+}
+
 func main() {
 	app := &application{}
 	os.Exit(service.Main(context.Background(), app, &app.SentryDSN, &app.SentryProxy))
@@ -190,6 +201,21 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 		jobMetrics.RecordRun(agentlib.AgentStatusFailed)
 		jobMetrics.RecordDuration(time.Since(start))
 		return errors.Wrap(ctx, err, "agent run failed")
+	}
+	// A fleet scan that never reached its `scanned=` log line is a silent no-op,
+	// and a Job that exits 0 on one is invisible to the missed-night alerting.
+	// The scan logs the line on every path that completes — scanned=0 included,
+	// which is a legitimate empty population — so a non-Done result is exactly a
+	// run that emitted no line. The result is delivered before this point, so the
+	// vault record still carries the failure; only the exit code changes.
+	if a.TaskType == fleetScanTaskType && !updatepkg.FleetScanEmittedLine(result) {
+		jobMetrics.RecordRun(agentlib.AgentStatusFailed)
+		jobMetrics.RecordDuration(time.Since(start))
+		return errors.Errorf(
+			ctx,
+			"fleet scan emitted no scanned= line (status=%s)",
+			fleetScanResultStatus(result),
+		)
 	}
 	jobMetrics.RecordRun(result.Status)
 	jobMetrics.RecordDuration(time.Since(start))
