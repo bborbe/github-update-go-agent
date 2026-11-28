@@ -106,6 +106,10 @@ type application struct {
 	Owner         string `required:"false" arg:"owner"          env:"OWNER"          usage:"GitHub owner whose repositories the fleet scan enumerates"`
 	RepoAllowlist string `required:"false" arg:"repo-allowlist" env:"REPO_ALLOWLIST" usage:"Comma-separated host/owner/repo allowlist; '*' wildcard, '!' prefix excludes"`
 	Stage         string `required:"false" arg:"stage"          env:"STAGE"          usage:"Stage stamped on every task the fleet scan files"`
+	// TargetVault is the vault the fleet scan files its tasks into. The controller
+	// drops a create-task command that names no vault, so an unset value means the
+	// scan runs clean and files nothing — set it wherever the lane files tasks.
+	TargetVault string `required:"false" arg:"target-vault" env:"TARGET_VAULT" usage:"Vault the fleet scan files its tasks into"`
 
 	// HumanReviewOwner is the GitHub login stamped as the assignee on every record
 	// this agent routes into human_review. Empty (the default) disables the stamp,
@@ -224,9 +228,10 @@ func (a *application) buildFleetScanDeps(
 ) updatepkg.FleetScanDeps {
 	return updatepkg.FleetScanDeps{
 		Config: updatepkg.FleetScanConfig{
-			Owner:     a.Owner,
-			Allowlist: updatepkg.ParseRepoAllowlist(a.RepoAllowlist),
-			Stage:     a.Stage,
+			Owner:       a.Owner,
+			Allowlist:   updatepkg.ParseRepoAllowlist(a.RepoAllowlist),
+			Stage:       a.Stage,
+			TargetVault: a.TargetVault,
 		},
 		GhToken:         resolvedToken,
 		Lister:          updatepkg.NewGitHubRepoLister(resolvedToken),
