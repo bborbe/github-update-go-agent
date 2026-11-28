@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.28.4
 
 - fix: stamp `targetVault` on every fleet-scan `CreateCommand` from the lane's `TARGET_VAULT` env — the controller writes a create-task command only when it names a vault, so an unstamped command was consumed and silently dropped, leaving a run that logged `filed=2` with nothing reaching the vault and the canary count unable to move
 - fix: exit non-zero when a fleet scan emits no `scanned=` line — a Job that exits 0 having scanned nothing is invisible to the missed-night alerting, so a silent no-op is now a failed Job; the result is delivered before the exit, so the vault record still carries the failure, and `scanned=0` still logs the line and stays a success
