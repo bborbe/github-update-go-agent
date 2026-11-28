@@ -5,7 +5,7 @@ go 1.27.4
 tool github.com/maxbrunsfeld/counterfeiter/v6
 
 require (
-	github.com/bborbe/agent v0.150.0
+	github.com/bborbe/agent v0.145.1
 	github.com/bborbe/cqrs v0.6.15
 	github.com/bborbe/errors v1.6.6
 	github.com/bborbe/http v1.28.1
