@@ -15,9 +15,10 @@ const fleetHost = "github.com"
 
 // FleetScanConfig is the deployment-supplied scan scope.
 type FleetScanConfig struct {
-	Owner     string   // OWNER — the owner whose repositories the lister enumerates
-	Allowlist []string // REPO_ALLOWLIST — host/owner/repo entries; '*' globs, '!' excludes
-	Stage     string   // STAGE — stamped on every task the scan files
+	Owner       string   // OWNER — the owner whose repositories the lister enumerates
+	Allowlist   []string // REPO_ALLOWLIST — host/owner/repo entries; '*' globs, '!' excludes
+	Stage       string   // STAGE — stamped on every task the scan files
+	TargetVault string   // TARGET_VAULT — vault the filed tasks land in; empty falls back to the controller default
 }
 
 // ParseRepoAllowlist splits a comma-separated REPO_ALLOWLIST value into

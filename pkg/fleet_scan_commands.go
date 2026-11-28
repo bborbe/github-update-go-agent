@@ -14,7 +14,15 @@ import (
 
 // buildScanCommands renders one CreateCommand per (repo, family) that has work.
 // A repo carrying both a vuln set and a stale set yields two commands.
-func buildScanCommands(stage string, results []ScanRepoResult) []task.CreateCommand {
+//
+// targetVault is stamped on every command: the controller writes a create-task
+// command only when it knows which vault to write to, and drops one that names
+// none. It comes from the lane's TARGET_VAULT env, which the deploy already
+// sets; leaving it empty keeps the controller's legacy default.
+func buildScanCommands(
+	stage, targetVault string,
+	results []ScanRepoResult,
+) []task.CreateCommand {
 	commands := make([]task.CreateCommand, 0, len(results)*2)
 	for _, result := range results {
 		owner, name := splitRepoName(result.Repo)
@@ -29,6 +37,7 @@ func buildScanCommands(stage string, results []ScanRepoResult) []task.CreateComm
 				),
 				Frontmatter: fm,
 				Body:        buildScanVulnBody(result.VulnIDs),
+				TargetVault: targetVault,
 			})
 		}
 		if len(result.StaleIDs) > 0 {
@@ -48,6 +57,7 @@ func buildScanCommands(stage string, results []ScanRepoResult) []task.CreateComm
 				),
 				Frontmatter: scanFrontmatter(result.Repo, result.Ref, stage),
 				Body:        renderStaleBody(result.StaleIDs),
+				TargetVault: targetVault,
 			})
 		}
 	}

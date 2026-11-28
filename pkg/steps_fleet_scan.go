@@ -91,7 +91,7 @@ func (s *fleetScanStep) Run(
 	if failResult != nil {
 		return failResult, nil
 	}
-	commands := buildScanCommands(s.deps.Config.Stage, results)
+	commands := buildScanCommands(s.deps.Config.Stage, s.deps.Config.TargetVault, results)
 	filed, already := 0, 0
 	if s.deps.Store == nil {
 		glog.V(2).Infof(

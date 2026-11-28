@@ -30,11 +30,20 @@ var _ = Describe("FleetScanCommands", func() {
 	}
 
 	It("produces two commands for a repo carrying both families", func() {
-		Expect(pkg.BuildScanCommands("prod", both("prod"))).To(HaveLen(2))
+		Expect(pkg.BuildScanCommands("prod", "", both("prod"))).To(HaveLen(2))
+	})
+
+	It("stamps targetVault on every command", func() {
+		// The controller writes a create-task command only when it names a vault,
+		// so an unstamped command is consumed and silently dropped — the run
+		// reports filed=2 while nothing reaches the vault.
+		for _, cmd := range pkg.BuildScanCommands("prod", "openclaw", both("prod")) {
+			Expect(cmd.TargetVault).To(Equal("openclaw"))
+		}
 	})
 
 	It("shares the envelope but not the identifier across the two families", func() {
-		commands := pkg.BuildScanCommands("prod", both("prod"))
+		commands := pkg.BuildScanCommands("prod", "", both("prod"))
 		Expect(commands).To(HaveLen(2))
 		vuln, stale := commands[0], commands[1]
 		for _, key := range []string{
@@ -47,7 +56,7 @@ var _ = Describe("FleetScanCommands", func() {
 	})
 
 	It("carries vulns and vuln_count only on the vuln command", func() {
-		commands := pkg.BuildScanCommands("prod", both("prod"))
+		commands := pkg.BuildScanCommands("prod", "", both("prod"))
 		vuln, stale := commands[0], commands[1]
 
 		Expect(vuln.Frontmatter).To(HaveKeyWithValue(
@@ -62,13 +71,13 @@ var _ = Describe("FleetScanCommands", func() {
 	})
 
 	It("validates every produced command", func() {
-		for _, cmd := range pkg.BuildScanCommands("prod", both("prod")) {
+		for _, cmd := range pkg.BuildScanCommands("prod", "", both("prod")) {
 			Expect(cmd.Validate(context.Background())).To(BeNil())
 		}
 	})
 
 	It("never puts a slash in a title", func() {
-		for _, cmd := range pkg.BuildScanCommands("prod", both("prod")) {
+		for _, cmd := range pkg.BuildScanCommands("prod", "", both("prod")) {
 			Expect(cmd.Title).NotTo(ContainSubstring("/"))
 		}
 	})
@@ -79,7 +88,7 @@ var _ = Describe("FleetScanCommands", func() {
 			Ref:     ref,
 			VulnIDs: []string{"GO-2026-0001"},
 		}}
-		Expect(pkg.BuildScanCommands("", results)).To(HaveLen(1))
+		Expect(pkg.BuildScanCommands("", "", results)).To(HaveLen(1))
 	})
 
 	It("produces one command for a stale-only result", func() {
@@ -88,23 +97,23 @@ var _ = Describe("FleetScanCommands", func() {
 			Ref:      ref,
 			StaleIDs: []string{"GO-2026-0002"},
 		}}
-		Expect(pkg.BuildScanCommands("", results)).To(HaveLen(1))
+		Expect(pkg.BuildScanCommands("", "", results)).To(HaveLen(1))
 	})
 
 	It("produces no command for a result with neither family", func() {
 		results := []pkg.ScanRepoResult{{Repo: repo, Ref: ref}}
-		Expect(pkg.BuildScanCommands("prod", results)).To(BeEmpty())
+		Expect(pkg.BuildScanCommands("prod", "", results)).To(BeEmpty())
 	})
 
 	It("omits stage when empty and includes it when set, in both families", func() {
-		withoutStage := pkg.BuildScanCommands("", both(""))
+		withoutStage := pkg.BuildScanCommands("", "", both(""))
 		Expect(withoutStage).To(HaveLen(2))
 		for _, cmd := range withoutStage {
 			_, ok := cmd.Frontmatter["stage"]
 			Expect(ok).To(BeFalse())
 		}
 
-		withStage := pkg.BuildScanCommands("prod", both("prod"))
+		withStage := pkg.BuildScanCommands("prod", "", both("prod"))
 		Expect(withStage).To(HaveLen(2))
 		for _, cmd := range withStage {
 			Expect(cmd.Frontmatter).To(HaveKeyWithValue("stage", "prod"))
@@ -112,7 +121,7 @@ var _ = Describe("FleetScanCommands", func() {
 	})
 
 	It("uses the dash-form title and the frozen clone URL", func() {
-		commands := pkg.BuildScanCommands("prod", both("prod"))
+		commands := pkg.BuildScanCommands("prod", "", both("prod"))
 		Expect(commands[0].Title).To(Equal("Update Go bborbe-ip 0123456"))
 		Expect(strings.HasPrefix(commands[1].Title, "Remove stale vuln ignores bborbe-ip ")).
 			To(BeTrue())

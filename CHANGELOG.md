@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- fix: stamp `targetVault` on every fleet-scan `CreateCommand` from the lane's `TARGET_VAULT` env — the controller writes a create-task command only when it names a vault, so an unstamped command was consumed and silently dropped, leaving a run that logged `filed=2` with nothing reaching the vault and the canary count unable to move
+- fix: exit non-zero when a fleet scan emits no `scanned=` line — a Job that exits 0 having scanned nothing is invisible to the missed-night alerting, so a silent no-op is now a failed Job; the result is delivered before the exit, so the vault record still carries the failure, and `scanned=0` still logs the line and stays a success
+- fix: bump `bborbe/agent` v0.141.0 → **v0.145.1**, the first release whose Kafka delivery path stamps `last_result_status` (v0.145.1's entry is "stamp `last_result_status` on the Kafka delivery path too", together with the `SetFrontmatterField` whole-key match that makes the write land) — without it `agent-task-executor` cannot tell a finished run from a no-op, re-drove the record until `park_redrive_cap`, then parked it back to `phase: planning` / `status: hold` and re-armed the `UnreachablePhase` alert on every night; pinned to the lowest carrying version rather than the newest so the diff carries no unreviewed change, and a new delivery test pins the stamped value so the claim and the code cannot drift again
+
 ## v0.28.3
 
 - fix: route the four GitHub HTTP clients (fleet lister/file fetcher, maintainer-config fetcher and its test seam, and the GH token preflight) through `bborbe/http`'s rate-limit-aware retry round tripper so a throttled 403/429 is retried with the response's `Retry-After`/`X-RateLimit-Reset` delay instead of ending the work item, bounding each wait at one second so the five default attempts stay inside the 10- and 15-second client timeouts

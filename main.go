@@ -41,6 +41,17 @@ import (
 // agentName is the identity string used for Prometheus metric grouping and logging.
 const agentName = "github-update-go-agent"
 
+// fleetScanTaskType is the task type whose runs must emit a `scanned=` line.
+const fleetScanTaskType = "github-fleet-scan"
+
+// fleetScanResultStatus renders a run's status for the no-line error message.
+func fleetScanResultStatus(result *agentlib.Result) string {
+	if result == nil {
+		return "none"
+	}
+	return string(result.Status)
+}
+
 func main() {
 	app := &application{}
 	os.Exit(service.Main(context.Background(), app, &app.SentryDSN, &app.SentryProxy))
@@ -106,6 +117,10 @@ type application struct {
 	Owner         string `required:"false" arg:"owner"          env:"OWNER"          usage:"GitHub owner whose repositories the fleet scan enumerates"`
 	RepoAllowlist string `required:"false" arg:"repo-allowlist" env:"REPO_ALLOWLIST" usage:"Comma-separated host/owner/repo allowlist; '*' wildcard, '!' prefix excludes"`
 	Stage         string `required:"false" arg:"stage"          env:"STAGE"          usage:"Stage stamped on every task the fleet scan files"`
+	// TargetVault is the vault the fleet scan files its tasks into. The controller
+	// drops a create-task command that names no vault, so an unset value means the
+	// scan runs clean and files nothing — set it wherever the lane files tasks.
+	TargetVault string `required:"false" arg:"target-vault" env:"TARGET_VAULT" usage:"Vault the fleet scan files its tasks into"`
 
 	// HumanReviewOwner is the GitHub login stamped as the assignee on every record
 	// this agent routes into human_review. Empty (the default) disables the stamp,
@@ -187,6 +202,21 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 		jobMetrics.RecordDuration(time.Since(start))
 		return errors.Wrap(ctx, err, "agent run failed")
 	}
+	// A fleet scan that never reached its `scanned=` log line is a silent no-op,
+	// and a Job that exits 0 on one is invisible to the missed-night alerting.
+	// The scan logs the line on every path that completes — scanned=0 included,
+	// which is a legitimate empty population — so a non-Done result is exactly a
+	// run that emitted no line. The result is delivered before this point, so the
+	// vault record still carries the failure; only the exit code changes.
+	if a.TaskType == fleetScanTaskType && !updatepkg.FleetScanEmittedLine(result) {
+		jobMetrics.RecordRun(agentlib.AgentStatusFailed)
+		jobMetrics.RecordDuration(time.Since(start))
+		return errors.Errorf(
+			ctx,
+			"fleet scan emitted no scanned= line (status=%s)",
+			fleetScanResultStatus(result),
+		)
+	}
 	jobMetrics.RecordRun(result.Status)
 	jobMetrics.RecordDuration(time.Since(start))
 	return agentlib.PrintResult(ctx, result)
@@ -224,9 +254,10 @@ func (a *application) buildFleetScanDeps(
 ) updatepkg.FleetScanDeps {
 	return updatepkg.FleetScanDeps{
 		Config: updatepkg.FleetScanConfig{
-			Owner:     a.Owner,
-			Allowlist: updatepkg.ParseRepoAllowlist(a.RepoAllowlist),
-			Stage:     a.Stage,
+			Owner:       a.Owner,
+			Allowlist:   updatepkg.ParseRepoAllowlist(a.RepoAllowlist),
+			Stage:       a.Stage,
+			TargetVault: a.TargetVault,
 		},
 		GhToken:         resolvedToken,
 		Lister:          updatepkg.NewGitHubRepoLister(resolvedToken),
