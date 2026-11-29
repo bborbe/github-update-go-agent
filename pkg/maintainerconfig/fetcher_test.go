@@ -310,6 +310,58 @@ var _ = Describe("httpFetcher", func() {
 	})
 })
 
+var _ = Describe("GITHUB_API_BASE_URL", func() {
+	ctx := context.Background()
+
+	newStub := func() (*httptest.Server, *string) {
+		var path string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path = r.URL.Path
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"encoding": "base64",
+				"content":  base64.StdEncoding.EncodeToString([]byte("goUpdate:\n")),
+			})
+		}))
+		return server, &path
+	}
+
+	It("points the production fetcher at the stub", func() {
+		server, path := newStub()
+		defer server.Close()
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL)
+
+		_, err := maintainerconfig.NewHTTPFetcher("").Fetch(ctx, "bborbe", "maintainer", "master")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/repos/bborbe/maintainer/contents/.maintainer.yaml"))
+	})
+
+	It("trims a trailing slash from the base", func() {
+		server, path := newStub()
+		defer server.Close()
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL+"/")
+
+		_, err := maintainerconfig.NewHTTPFetcher("").Fetch(ctx, "bborbe", "maintainer", "master")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/repos/bborbe/maintainer/contents/.maintainer.yaml"))
+	})
+
+	It("defaults to real GitHub when unset", func() {
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", "")
+		Expect(maintainerconfig.APIBaseFromEnv()).To(Equal("https://api.github.com"))
+	})
+
+	It("leaves the explicit-base seam on its handed base", func() {
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", "http://bogus.invalid")
+		server, path := newStub()
+		defer server.Close()
+
+		_, err := maintainerconfig.NewHTTPFetcherForTest("", server.URL).
+			Fetch(ctx, "bborbe", "maintainer", "master")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/repos/bborbe/maintainer/contents/.maintainer.yaml"))
+	})
+})
+
 var _ = Describe("httpFetcher rate-limit retry", func() {
 	ctx := context.Background()
 

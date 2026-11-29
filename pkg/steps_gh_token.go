@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	agentlib "github.com/bborbe/agent"
@@ -48,7 +50,18 @@ type ghTokenCheckStep struct {
 // token from startup auth (passed by main → factory). Empty means the step
 // fails fast on the first run.
 func NewGHTokenCheckStep(ghToken string) agentlib.Step {
-	return newGHTokenCheckStep(ghToken, rateLimitURL)
+	return newGHTokenCheckStep(ghToken, rateLimitURLFromEnv())
+}
+
+// rateLimitURLFromEnv derives the token-check endpoint from the same
+// GITHUB_API_BASE_URL override the REST clients read, so one variable moves
+// both. A preflight left on real GitHub would fail the agent before the REST
+// call ever reached the stub.
+func rateLimitURLFromEnv() string {
+	if v := os.Getenv("GITHUB_API_BASE_URL"); v != "" {
+		return strings.TrimSuffix(v, "/") + "/rate_limit"
+	}
+	return rateLimitURL
 }
 
 // newGHTokenCheckStep is the concrete constructor — exposed for tests

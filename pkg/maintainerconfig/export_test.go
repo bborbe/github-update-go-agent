@@ -8,3 +8,7 @@ package maintainerconfig
 // URL. Exported only via export_test.go so tests can substitute httptest
 // server URLs without exposing the seam in the production API.
 var NewHTTPFetcherForTest = newHTTPFetcherWithBase
+
+// APIBaseFromEnv exposes the GITHUB_API_BASE_URL helper so the external test
+// package can assert the unset default without issuing a request.
+var APIBaseFromEnv = apiBaseFromEnv

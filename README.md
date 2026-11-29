@@ -29,6 +29,7 @@ Full design: [docs/design.md](docs/design.md). Built from the [bborbe/agent-clau
 | `CLAUDE_ENV` | no | — | Comma-separated `KEY=VAL` pairs passed to the Claude CLI subprocess |
 | `KAFKA_BROKERS` | no | — | Required when `TASK_ID` is set |
 | `SENTRY_DSN` | no | — | Error reporting |
+| `GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override the GitHub REST API base. Exists for rate-limit probes: redirects the GitHub REST clients (fleet lister/file fetcher, maintainer-config fetcher) and the token preflight at a stub. Unset behaves exactly as before |
 
 ## Creating a New Agent
 
