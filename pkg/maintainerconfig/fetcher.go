@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -88,14 +89,26 @@ var ErrFileNotFound = stderrors.New("maintainerconfig: .maintainer.yaml not foun
 // has a 15-second timeout — operations that exceed this return a wrapped
 // context-deadline-exceeded error.
 func NewHTTPFetcher(token string) Fetcher {
+	apiBase := apiBaseFromEnv()
 	return &httpFetcher{
 		client: &http.Client{
 			Timeout:   fetchTimeout,
-			Transport: retryTransportFor("https://api.github.com"),
+			Transport: retryTransportFor(apiBase),
 		},
 		token:   token,
-		apiBase: "https://api.github.com",
+		apiBase: apiBase,
 	}
+}
+
+// apiBaseFromEnv returns the GitHub REST API base, overridable by
+// GITHUB_API_BASE_URL. Unset, it is the production base and behaviour is
+// unchanged. A trailing slash is trimmed for the same reason as
+// pkg.githubAPIBaseFromEnv.
+func apiBaseFromEnv() string {
+	if v := os.Getenv("GITHUB_API_BASE_URL"); v != "" {
+		return strings.TrimSuffix(v, "/")
+	}
+	return "https://api.github.com"
 }
 
 // newHTTPFetcherWithBase is an internal constructor used by tests to

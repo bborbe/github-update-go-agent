@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -69,14 +70,30 @@ type RepoFileFetcher interface {
 // api.github.com. token is the bearer token; empty sends no Authorization
 // header.
 func NewGitHubRepoLister(token string) RepoLister {
-	return newGitHubRepoListerWithBase(token, fleetAPIBase)
+	return newGitHubRepoListerWithBase(token, githubAPIBaseFromEnv())
 }
 
 // NewGitHubRepoFileFetcher constructs a RepoFileFetcher backed by net/http
 // against api.github.com. token is the bearer token; empty sends no
 // Authorization header.
 func NewGitHubRepoFileFetcher(token string) RepoFileFetcher {
-	return newGitHubRepoFileFetcherWithBase(token, fleetAPIBase)
+	return newGitHubRepoFileFetcherWithBase(token, githubAPIBaseFromEnv())
+}
+
+// githubAPIBaseFromEnv returns the GitHub REST API base, overridable by
+// GITHUB_API_BASE_URL. Unset, it is fleetAPIBase and behaviour is unchanged.
+//
+// The override exists so a controlled rate-limit probe can point the client
+// at http://api.github.com:8080/, keeping the api.github.com hostname while
+// carrying plain HTTP to a stub.
+//
+// A trailing slash is trimmed: every caller concatenates a path that already
+// begins with "/", so an untrimmed base would build "//repos/...".
+func githubAPIBaseFromEnv() string {
+	if v := os.Getenv("GITHUB_API_BASE_URL"); v != "" {
+		return strings.TrimSuffix(v, "/")
+	}
+	return fleetAPIBase
 }
 
 // newGitHubRepoListerWithBase is the test seam for pointing the lister at an

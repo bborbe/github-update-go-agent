@@ -120,7 +120,7 @@ type application struct {
 	// TargetVault is the vault the fleet scan files its tasks into. The controller
 	// drops a create-task command that names no vault, so an unset value means the
 	// scan runs clean and files nothing — set it wherever the lane files tasks.
-	TargetVault string `required:"false" arg:"target-vault" env:"TARGET_VAULT" usage:"Vault the fleet scan files its tasks into"`
+	TargetVault string `required:"false" arg:"target-vault"   env:"TARGET_VAULT"   usage:"Vault the fleet scan files its tasks into"`
 
 	// HumanReviewOwner is the GitHub login stamped as the assignee on every record
 	// this agent routes into human_review. Empty (the default) disables the stamp,

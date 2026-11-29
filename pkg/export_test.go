@@ -115,6 +115,10 @@ var (
 	SelectPopulations               = selectPopulations
 	NewGitHubRepoListerForTest      = newGitHubRepoListerWithBase
 	NewGitHubRepoFileFetcherForTest = newGitHubRepoFileFetcherWithBase
+	// GithubAPIBaseFromEnv / RateLimitURLFromEnv expose the GITHUB_API_BASE_URL
+	// helpers so pkg_test can assert the unset defaults without a request.
+	GithubAPIBaseFromEnv = githubAPIBaseFromEnv
+	RateLimitURLFromEnv  = rateLimitURLFromEnv
 	// WithdrawnOnly / RenderStaleBody expose the withdrawn-only stale filter and
 	// the stale-task body so pkg_test can assert the filter never widens beyond
 	// the withdrawn verdict and the body names every ID.

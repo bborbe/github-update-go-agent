@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- feat: read the GitHub REST API base from `GITHUB_API_BASE_URL` in the fleet lister/file fetcher, the maintainer-config fetcher and the GH token preflight, so a rate-limit probe can point all of them at a stub (`http://api.github.com:8080/`) without changing the request shape; unset, every client still uses `https://api.github.com` and behaviour is unchanged
+
 ## v0.28.4
 
 - fix: stamp `targetVault` on every fleet-scan `CreateCommand` from the lane's `TARGET_VAULT` env — the controller writes a create-task command only when it names a vault, so an unstamped command was consumed and silently dropped, leaving a run that logged `filed=2` with nothing reaching the vault and the canary count unable to move

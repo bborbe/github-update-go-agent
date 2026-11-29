@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	agentlib "github.com/bborbe/agent"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -150,6 +151,141 @@ var _ = Describe("FleetScanSource", func() {
 			_, err := fetcher.FetchFile(ctx, "bborbe/ip", "go.mod")
 			Expect(stderrors.Is(err, pkg.ErrFleetRateLimited)).To(BeTrue())
 		})
+	})
+})
+
+var _ = Describe("GITHUB_API_BASE_URL", func() {
+	var ctx context.Context
+
+	BeforeEach(func() {
+		ctx = context.Background()
+	})
+
+	// newFleetStub returns a server that records the request path and answers
+	// with a body valid for the fleet read seams. A bare HandlerFunc is used
+	// deliberately: http.ServeMux 301-redirects "//repos" to "/repos", which
+	// would mask a missing trailing-slash trim.
+	newFleetStub := func() (*httptest.Server, *string) {
+		var path string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path = r.URL.Path
+			if r.URL.Path == "/installation/repositories" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []any{}})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"encoding": "base64",
+				"content":  base64.StdEncoding.EncodeToString([]byte("x")),
+			})
+		}))
+		return server, &path
+	}
+
+	It("points the production lister at the stub", func() {
+		server, path := newFleetStub()
+		defer server.Close()
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL)
+
+		_, err := pkg.NewGitHubRepoLister("").ListRepos(ctx, "bborbe")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/installation/repositories"))
+	})
+
+	It("points the production file fetcher at the stub", func() {
+		server, path := newFleetStub()
+		defer server.Close()
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL)
+
+		_, err := pkg.NewGitHubRepoFileFetcher("").FetchFile(ctx, "bborbe/ip", "go.mod")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/repos/bborbe/ip/contents/go.mod"))
+	})
+
+	It("points the production token check at <stub>/rate_limit", func() {
+		var path string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path = r.URL.Path
+			_, _ = w.Write([]byte(`{"resources":{"core":{"limit":5000,"remaining":5000}}}`))
+		}))
+		defer server.Close()
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL)
+
+		result, err := pkg.NewGHTokenCheckStep("tok").Run(ctx, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+		Expect(path).To(Equal("/rate_limit"))
+	})
+
+	It("trims a trailing slash from the base for the lister", func() {
+		server, path := newFleetStub()
+		defer server.Close()
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL+"/")
+
+		_, err := pkg.NewGitHubRepoLister("").ListRepos(ctx, "bborbe")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/installation/repositories"))
+	})
+
+	It("trims a trailing slash from the base for the file fetcher", func() {
+		server, path := newFleetStub()
+		defer server.Close()
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL+"/")
+
+		_, err := pkg.NewGitHubRepoFileFetcher("").FetchFile(ctx, "bborbe/ip", "go.mod")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/repos/bborbe/ip/contents/go.mod"))
+	})
+
+	It("trims a trailing slash from the base for the token check", func() {
+		var path string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path = r.URL.Path
+			_, _ = w.Write([]byte(`{"resources":{"core":{"limit":5000,"remaining":5000}}}`))
+		}))
+		defer server.Close()
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL+"/")
+
+		result, err := pkg.NewGHTokenCheckStep("tok").Run(ctx, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+		Expect(path).To(Equal("/rate_limit"))
+	})
+
+	It("defaults to real GitHub when unset", func() {
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", "")
+		Expect(pkg.GithubAPIBaseFromEnv()).To(Equal("https://api.github.com"))
+		Expect(pkg.RateLimitURLFromEnv()).To(Equal("https://api.github.com/rate_limit"))
+	})
+
+	It("leaves the explicit-base seams on their handed base", func() {
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", "http://bogus.invalid")
+		server, path := newFleetStub()
+		defer server.Close()
+
+		_, err := pkg.NewGitHubRepoListerForTest("", server.URL).ListRepos(ctx, "bborbe")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/installation/repositories"))
+
+		_, err = pkg.NewGitHubRepoFileFetcherForTest("", server.URL).
+			FetchFile(ctx, "bborbe/ip", "go.mod")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*path).To(Equal("/repos/bborbe/ip/contents/go.mod"))
+	})
+
+	It("leaves the explicit-URL token seam on its handed URL", func() {
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", "http://bogus.invalid")
+		var path string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path = r.URL.Path
+			_, _ = w.Write([]byte(`{"resources":{"core":{"limit":5000,"remaining":5000}}}`))
+		}))
+		defer server.Close()
+
+		result, err := pkg.NewGHTokenCheckStepForTest("tok", server.URL+"/rate_limit").
+			Run(ctx, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+		Expect(path).To(Equal("/rate_limit"))
 	})
 })
 
