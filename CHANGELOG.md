@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.29.0
 
 - feat: read the GitHub REST API base from `GITHUB_API_BASE_URL` in the fleet lister/file fetcher, the maintainer-config fetcher and the GH token preflight, so a rate-limit probe can point all of them at a stub (`http://api.github.com:8080/`) without changing the request shape; unset, every client still uses `https://api.github.com` and behaviour is unchanged
 
