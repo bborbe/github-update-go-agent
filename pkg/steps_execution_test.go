@@ -20,6 +20,7 @@ import (
 
 	"github.com/bborbe/github-update-go-agent/mocks"
 	pkg "github.com/bborbe/github-update-go-agent/pkg"
+	"github.com/bborbe/github-update-go-agent/pkg/git"
 )
 
 var _ = Describe("buildPRBody task link", func() {
@@ -32,10 +33,11 @@ var _ = Describe("buildPRBody task link", func() {
 		Expect(taskLinkLine.MatchString(body)).To(BeTrue(), body)
 	})
 
-	It("omits the Task: line when the task has no identifier", func() {
-		body := pkg.BuildPRBodyForTest("")
-		Expect(body).NotTo(ContainSubstring("Task:"))
-	})
+	// Omission is deliberately no longer a buildPRBody behaviour. It used to be,
+	// and that is what let 32 unbound PRs through: the line simply vanished and
+	// nothing said so. An unusable id now fails the run before a PR exists —
+	// asserted at step level in "missing task identifier" below — and
+	// buildPRBody emits the line unconditionally so the two can never disagree.
 })
 
 const executionTaskMD = `---
@@ -112,6 +114,53 @@ var _ = Describe("ExecutionStep", func() {
 		ops.CommitReturns("abc1234", nil)
 		ops.CommittedFilesReturns([]string{"go.mod", "go.sum", "CHANGELOG.md"}, nil)
 		gh.CreatePRReturns("https://github.com/bborbe/demo/pull/42", nil)
+	})
+
+	Describe("missing task identifier", func() {
+		// The negative control for the fail-closed contract: an unusable id must
+		// stop the run BEFORE any clone, push or PR, so the fleet pays seconds
+		// instead of a full update cycle for a row it could never bind.
+		It("fails closed with missing_task_identifier before any git work", func() {
+			var err error
+			md, err = agentlib.ParseMarkdown(
+				ctx, taskIdentifierLine.ReplaceAllString(uniqueTaskMD(executionTaskMD), ""),
+			)
+			Expect(err).To(BeNil())
+
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusFailed))
+			Expect(result.Message).To(ContainSubstring("task_identifier"))
+
+			Expect(ops.CloneAtRefCallCount()).To(Equal(0))
+			Expect(ops.PushCallCount()).To(Equal(0))
+			Expect(gh.CreatePRCallCount()).To(Equal(0))
+
+			out, err := agentlib.ExtractSection[pkg.ResultOutput](ctx, md, "## Result")
+			Expect(err).To(BeNil())
+			Expect(out.Outcome).To(Equal(pkg.ResultOutcomeFailed))
+			Expect(out.ErrorCategory).To(Equal(git.ErrorCategoryMissingTaskIdentifier))
+			// The diagnostic that routes the next occurrence: the message must
+			// name the keys it did receive, not just report an empty field.
+			Expect(out.Error).To(ContainSubstring("frontmatter keys present"))
+			Expect(out.Error).To(ContainSubstring("repo"))
+		})
+
+		It("fails closed when the identifier is not a canonical UUID", func() {
+			var err error
+			md, err = agentlib.ParseMarkdown(
+				ctx,
+				taskIdentifierLine.ReplaceAllString(
+					uniqueTaskMD(executionTaskMD), "task_identifier: not-a-uuid"),
+			)
+			Expect(err).To(BeNil())
+
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusFailed))
+			Expect(gh.CreatePRCallCount()).To(Equal(0))
+			Expect(ops.CloneAtRefCallCount()).To(Equal(0))
+		})
 	})
 
 	Describe("replay guard", func() {
@@ -428,6 +477,7 @@ var _ = Describe("ExecutionStep", func() {
 repo: bborbe/demo
 clone_url: git@github.com:bborbe/demo.git
 ref: 6d1f27fabcdef12345678901234567890abcdef1
+task_identifier: 00000000-0000-4000-8000-000000000001
 update_scope: golang
 ---
 
@@ -451,6 +501,7 @@ body
 repo: bborbe/demo
 clone_url: git@github.com:bborbe/demo.git
 ref: 6d1f27fabcdef12345678901234567890abcdef1
+task_identifier: 00000000-0000-4000-8000-000000000002
 update_scope: deps
 advisory:
   id: GO-2021-0113
@@ -496,6 +547,7 @@ body
 repo: bborbe/demo
 clone_url: git@github.com:bborbe/demo.git
 ref: 6d1f27fabcdef12345678901234567890abcdef1
+task_identifier: 00000000-0000-4000-8000-000000000003
 vulns:
   - GO-2021-0113
   - CVE-2021-38561
@@ -534,6 +586,7 @@ body
 repo: bborbe/demo
 clone_url: git@github.com:bborbe/demo.git
 ref: 6d1f27fabcdef12345678901234567890abcdef1
+task_identifier: 00000000-0000-4000-8000-000000000004
 vulns:
   - GO-2021-0113
 advisory:
@@ -570,6 +623,7 @@ body
 repo: bborbe/demo
 clone_url: git@github.com:bborbe/demo.git
 ref: 6d1f27fabcdef12345678901234567890abcdef1
+task_identifier: 00000000-0000-4000-8000-000000000005
 vulns: not-a-list
 ---
 
@@ -610,6 +664,7 @@ body
 repo: bborbe/demo
 clone_url: git@github.com:bborbe/demo.git
 ref: 6d1f27fabcdef12345678901234567890abcdef1
+task_identifier: 00000000-0000-4000-8000-000000000006
 vulns:
   - GO-2021-0113
 ---
@@ -1021,6 +1076,7 @@ body
 repo: bborbe/demo
 clone_url: git@github.com:bborbe/demo.git
 ref: 6d1f27fabcdef12345678901234567890abcdef1
+task_identifier: 00000000-0000-4000-8000-000000000007
 ---
 
 body

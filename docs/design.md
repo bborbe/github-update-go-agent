@@ -225,6 +225,7 @@ Per platform doctrine (spec 039): agent emits `Status: failed`/`needs_input` + m
 - Gate red after full pipeline → execution `failed` + failing target/tail (resume = execution, learning #6)
 - Clone 401/403 → `failed` "git auth failure — check App installation for <repo>"
 - Nested module (`backup → service/`) → planning `needs_input` (operator handles; out of scope)
+- Task frontmatter carries no usable `task_identifier` (absent, non-string, empty or not a canonical UUID) → execution `failed` with `error_category: missing_task_identifier`, **before any clone**, and no PR is opened. Amendment 2026-12-04: the body's `Task:` line is the only thing binding a PR to a task, so an unusable id must fail closed rather than open an unbound PR — the previous omit-and-continue behaviour put 32 unattributable rows into the open population from this one fleet. The category is set directly by the step (like `unexpected_diff`), not by `ClassifyError`: there is no stderr fragment. The message names the frontmatter keys present and the value's type, so an empty read routes to whichever repo re-rendered the task.
 - Retry cap: default 3/phase (controller-owned).
 
 ## 7.2 Security

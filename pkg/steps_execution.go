@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/bborbe/errors"
 	domain "github.com/bborbe/vault-cli/pkg/domain"
 	"github.com/golang/glog"
+	"github.com/google/uuid"
 
 	"github.com/bborbe/github-update-go-agent/pkg/git"
 	"github.com/bborbe/github-update-go-agent/pkg/prompts"
@@ -202,6 +204,10 @@ func (s *executionStep) Run(ctx context.Context, md *agentlib.Markdown) (*agentl
 	if err != nil {
 		return s.fail(ctx, md, &ResultOutput{}, git.ErrorCategoryUnknown, err)
 	}
+	// Fail closed before any clone/update/gate work — see requireTaskIdentifier.
+	if fail, err := s.requireTaskIdentifier(ctx, md); fail != nil || err != nil {
+		return fail, err
+	}
 	updateScope, err := resolveUpdateScope(ctx, md, s.defaultScope)
 	if err != nil {
 		return s.fail(ctx, md, &ResultOutput{}, git.ErrorCategoryUnknown,
@@ -218,11 +224,7 @@ func (s *executionStep) Run(ctx context.Context, md *agentlib.Markdown) (*agentl
 	}
 
 	workdir := setupWorkdir(md, repo)
-	defer func() {
-		if err := os.RemoveAll(workdir); err != nil {
-			glog.Warningf("execution: workdir cleanup failed: path=%s err=%v", workdir, err)
-		}
-	}()
+	defer removeWorkdir(workdir)
 
 	result := &ResultOutput{Branch: branch}
 	authedURL := injectToken(normalizeCloneURLToHTTPS(cloneURL), s.ghToken)
@@ -530,9 +532,13 @@ func (s *executionStep) openPRFromPushedBranch(
 		return s.fail(ctx, md, result, git.ClassifyError(err), err)
 	}
 
+	taskID, err := resolveTaskIdentifier(ctx, md)
+	if err != nil {
+		return s.fail(ctx, md, result, git.ErrorCategoryMissingTaskIdentifier, err)
+	}
 	prURL, err := s.gh.CreatePR(
 		ctx, workdir, defaultBranch, branch, prTitle,
-		buildPRBody(taskIdentifier(md), plan, &executionReport{}, nil, nil),
+		buildPRBody(taskID, plan, &executionReport{}, nil, nil),
 		s.prTarget,
 		s.autoMergeLabel,
 	)
@@ -976,9 +982,13 @@ func (s *executionStep) commitPushAndOpenPR(
 	}
 
 	vulnsFixed := intersectFixVulns(plan, report)
+	taskID, err := resolveTaskIdentifier(ctx, md)
+	if err != nil {
+		return s.fail(ctx, md, result, git.ErrorCategoryMissingTaskIdentifier, err)
+	}
 	prURL, err := s.gh.CreatePR(
 		ctx, workdir, defaultBranch, branch, prTitle,
-		buildPRBody(taskIdentifier(md), plan, report, vulnsFixed, removedIgnores),
+		buildPRBody(taskID, plan, report, vulnsFixed, removedIgnores),
 		s.prTarget,
 		s.autoMergeLabel,
 	)
@@ -1261,6 +1271,10 @@ func intersectFixVulns(plan *PlanOutput, report *executionReport) []string {
 // buildPRBody assembles the informative draft-PR body: what changed, the
 // green gate evidence, and the release-agent handoff note. No secrets, no
 // attribution.
+//
+// taskID must be a value resolveTaskIdentifier returned — it is emitted
+// unconditionally as the `Task: <uuid>` line, which is what binds the PR to its
+// task (and what the required task-link check greps for). Never pass "".
 func buildPRBody(
 	taskID string,
 	plan *PlanOutput,
@@ -1288,21 +1302,107 @@ func buildPRBody(
 	b.WriteString(
 		"\nCHANGELOG entry stays under `## Unreleased` — the release agent versions and tags on merge.\n",
 	)
-	if taskID != "" {
-		fmt.Fprintf(&b, "\nTask: %s\n", taskID)
-	}
+	// Unconditional: the caller passes an id that resolveTaskIdentifier already
+	// validated, so there is no empty case to guard. A silent `if taskID != ""`
+	// here is exactly what let 32 unbound PRs through — the line vanished and
+	// nothing said so.
+	fmt.Fprintf(&b, "\nTask: %s\n", taskID)
 	return b.String()
 }
 
-// taskIdentifier returns the vault task UUID from the task frontmatter, or ""
-// when absent. It is emitted as the `Task: <uuid>` line the required
-// task-link check parses.
-func taskIdentifier(md *agentlib.Markdown) string {
+// requireTaskIdentifier fails the run when the task carries no usable
+// task_identifier, returning a non-nil Result the caller returns as-is.
+//
+// It is called from Run BEFORE any clone/update/gate work, and that placement
+// is the point: the id comes from frontmatter, so it is knowable in
+// milliseconds, and checking here means an unusable id costs seconds instead of
+// ~20 minutes of work that can only end in an unbound PR. A late check would
+// still be correct but would burn a Job budget and a retry slot on every
+// affected task, which is how a fail-closed guard turns into a fleet stall.
+func (s *executionStep) requireTaskIdentifier(
+	ctx context.Context,
+	md *agentlib.Markdown,
+) (*agentlib.Result, error) {
+	if _, err := resolveTaskIdentifier(ctx, md); err != nil {
+		return s.fail(ctx, md, &ResultOutput{}, git.ErrorCategoryMissingTaskIdentifier, err)
+	}
+	return nil, nil
+}
+
+// removeWorkdir discards the run's clone directory. Best-effort by design: a
+// cleanup failure must never change the run's verdict.
+func removeWorkdir(workdir string) {
+	if err := os.RemoveAll(workdir); err != nil {
+		glog.Warningf("execution: workdir cleanup failed: path=%s err=%v", workdir, err)
+	}
+}
+
+// taskIdentifierField is the frontmatter key carrying the vault task UUID.
+const taskIdentifierField = "task_identifier"
+
+// resolveTaskIdentifier returns the canonical task UUID from the task
+// frontmatter, and an error when there is no usable one.
+//
+// It replaces a bare `.(string)` assertion that returned "" for every
+// non-string and absent value, which made a missing id indistinguishable from
+// a present one — the PR body then silently dropped its `Task:` line and the PR
+// opened unbound. That fail-open produced 32 unbound PRs from this one fleet
+// (measured 2026-12-04), so the contract is now fail-closed: no usable id, no
+// PR.
+//
+// The error names what it actually saw — absent, wrong type, empty, or
+// malformed — plus the frontmatter keys present. That is deliberate: an empty
+// read has two very different causes (the document the agent received lacked
+// the field, which is an upstream defect, vs the value being unreadable here),
+// and the message is what routes the next occurrence to the right repo instead
+// of leaving it a mystery.
+func resolveTaskIdentifier(ctx context.Context, md *agentlib.Markdown) (string, error) {
 	if md == nil {
-		return ""
+		return "", errors.Errorf(ctx,
+			"no task document — cannot read %s, refusing to open an unbound PR",
+			taskIdentifierField)
 	}
-	if s, ok := md.Frontmatter["task_identifier"].(string); ok {
-		return s
+	raw, present := md.Frontmatter[taskIdentifierField]
+	if !present {
+		return "", errors.Errorf(ctx,
+			"%s is absent — refusing to open an unbound PR; frontmatter keys present: %s",
+			taskIdentifierField, strings.Join(frontmatterKeys(md), ", "))
 	}
-	return ""
+	s, ok := raw.(string)
+	if !ok {
+		return "", errors.Errorf(ctx,
+			"%s has type %T, want string — refusing to open an unbound PR; "+
+				"frontmatter keys present: %s",
+			taskIdentifierField, raw, strings.Join(frontmatterKeys(md), ", "))
+	}
+	id := strings.TrimSpace(s)
+	if id == "" {
+		return "", errors.Errorf(ctx,
+			"%s is empty — refusing to open an unbound PR", taskIdentifierField)
+	}
+	// Strictly the canonical 8-4-4-4-12 form, not merely something uuid.Parse
+	// accepts: the task-link check greps the body for exactly that shape, and
+	// uuid.Parse also takes `urn:uuid:…`, braced and 32-hex-no-hyphen forms —
+	// all of which would pass this gate and then fail the check, producing the
+	// very unbound PR this function exists to prevent. An upper-case id is
+	// accepted and normalised, since only its shape is wrong, not its identity.
+	u, err := uuid.Parse(id)
+	if err != nil || u.String() != strings.ToLower(id) {
+		return "", errors.Errorf(ctx,
+			"%s %q is not a canonical UUID (8-4-4-4-12 hex) — the task-link check "+
+				"and the binding probe both require one",
+			taskIdentifierField, id)
+	}
+	return u.String(), nil
+}
+
+// frontmatterKeys lists the task document's frontmatter keys in sorted order,
+// so a failure can name what it did receive without printing any value.
+func frontmatterKeys(md *agentlib.Markdown) []string {
+	keys := make([]string, 0, len(md.Frontmatter))
+	for k := range md.Frontmatter {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }

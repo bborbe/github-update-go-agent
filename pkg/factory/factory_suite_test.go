@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/format"
@@ -37,9 +38,17 @@ var taskIdentifierLine = regexp.MustCompile(`(?m)^task_identifier:.*$`)
 // concurrently with this package under `go test -p=N`, so the collision crosses
 // package boundaries too. Keying the identifier to the spec's own file:line
 // gives every spec its own workdir while keeping it deterministic across runs.
+//
+// The identifier must be a canonical UUID: execution validates it with
+// resolveTaskIdentifier and fails closed otherwise, because the `Task:` line in
+// the PR body only binds a PR to a task when it carries one. The readable
+// `file.go-123` slug is therefore hashed into a UUIDv5 — same per-spec
+// uniqueness, right shape.
 func uniqueTaskMD(md string) string {
 	spec := CurrentSpecReport()
-	id := regexp.MustCompile(`[^A-Za-z0-9._-]`).ReplaceAllString(
-		spec.FileName()+"-"+strconv.Itoa(spec.LineNumber()), "-")
+	id := uuid.NewSHA1(
+		uuid.NameSpaceDNS,
+		[]byte(spec.FileName()+"-"+strconv.Itoa(spec.LineNumber())),
+	).String()
 	return taskIdentifierLine.ReplaceAllString(md, "task_identifier: "+id)
 }
