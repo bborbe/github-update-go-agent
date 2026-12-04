@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.29.1
 
 - fix: fail the run closed when the task carries no usable `task_identifier` — absent, non-string, empty, or not a canonical UUID — instead of omitting the PR body's `Task:` line and opening the PR anyway. That silent omission is what put 32 of the 67 unbound open `bborbe` PRs into the population from this one fleet (measured 2026-12-04), each of them indistinguishable from an unattributed ad-hoc PR. The check runs immediately after `extractFrontmatter`, before any clone/update/gate work, so an unusable id costs seconds rather than a full update cycle; it reports its own `missing_task_identifier` category so the fleet's failures read as one cause, and it names the frontmatter keys it *did* receive so an empty read routes to the right repo instead of staying a mystery. `buildPRBody` now emits the line unconditionally, and the unit fixture's derived `task_identifier` is a UUIDv5 rather than a `file.go-123` slug so the new validation holds across every execution spec
 
