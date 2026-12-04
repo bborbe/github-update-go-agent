@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/format"
@@ -39,9 +40,21 @@ var taskIdentifierLine = regexp.MustCompile(`(?m)^task_identifier:.*$`)
 // (`ginkgo -procs=N`) can, which is what made these specs fail nondeterministically.
 // Keying the identifier to the spec's own file:line gives every spec its own
 // workdir while keeping the identifier deterministic across runs.
+//
+// The identifier must be a canonical UUID: execution validates it with
+// resolveTaskIdentifier and fails closed otherwise, because the `Task:` line in
+// the PR body only binds a PR to a task when it carries one. A readable
+// `file.go-123` slug would fail that validation in every execution spec, so the
+// slug is hashed into a UUIDv5 instead — same per-spec uniqueness, right shape.
 func uniqueTaskMD(md string) string {
+	return taskIdentifierLine.ReplaceAllString(md, "task_identifier: "+specTaskID())
+}
+
+// specTaskID is this spec's deterministic UUIDv5 identifier.
+func specTaskID() string {
 	spec := CurrentSpecReport()
-	id := regexp.MustCompile(`[^A-Za-z0-9._-]`).ReplaceAllString(
-		spec.FileName()+"-"+strconv.Itoa(spec.LineNumber()), "-")
-	return taskIdentifierLine.ReplaceAllString(md, "task_identifier: "+id)
+	return uuid.NewSHA1(
+		uuid.NameSpaceDNS,
+		[]byte(spec.FileName()+"-"+strconv.Itoa(spec.LineNumber())),
+	).String()
 }

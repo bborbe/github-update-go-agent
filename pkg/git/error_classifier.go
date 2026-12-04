@@ -41,6 +41,18 @@ const (
 	// Unlike the git categories, the matched text comes from the Claude CLI's
 	// stdout tail (wrapped into the error by the runner), not from git stderr.
 	ErrorCategoryPermissionDenied ErrorCategory = "permission_denied"
+	// ErrorCategoryMissingTaskIdentifier — the task frontmatter carries no
+	// usable `task_identifier` (absent, non-string, empty, or not a canonical
+	// UUID), so the PR body could not carry the `Task:` line that binds the PR
+	// to its task. Set DIRECTLY by the execution step, NOT by ClassifyError —
+	// like ErrorCategoryUnexpectedDiff it is a semantic assertion with no
+	// stderr fragment to match.
+	//
+	// Amendment 2026-12-04: the previous behaviour was to omit the line and
+	// open the PR anyway, which put 32 unattributable rows into the open
+	// population from this one fleet. Failing closed with its own category is
+	// what makes that visible as one cause instead of 32 unrelated failures.
+	ErrorCategoryMissingTaskIdentifier ErrorCategory = "missing_task_identifier"
 	// ErrorCategoryUnknown — message does not match any known fragment. Bug
 	// signal: if this fires repeatedly, add a new substring to the table.
 	ErrorCategoryUnknown ErrorCategory = "unknown"
