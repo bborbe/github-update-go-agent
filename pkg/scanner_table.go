@@ -204,6 +204,7 @@ func makefileTargetDefined(content, name string) bool {
 // target-derived scanner, so no finding is ever lost from the ground truth.
 func parseScannerOutput(target string, raw string) []ScannerFinding {
 	var findings []ScannerFinding
+	var prev *ScannerFinding
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -213,9 +214,42 @@ func parseScannerOutput(target string, raw string) []ScannerFinding {
 		if id == "" {
 			continue
 		}
-		findings = append(findings, scannerFindingForLine(target, line, id))
+		f := scannerFindingForLine(target, line, id)
+		if f.Scanner != "trivy" {
+			prev = nil
+			findings = append(findings, f)
+			continue
+		}
+		f = inheritMergedTrivyCells(f, prev)
+		carry := f
+		prev = &carry
+		findings = append(findings, f)
 	}
 	return findings
+}
+
+// inheritMergedTrivyCells fills a merged trivy continuation row from the row
+// above it.
+//
+// trivy draws one library cell across every CVE it reports for that library,
+// and merges the Status / Installed / Fixed cells the same way: the first CVE
+// carries the values, the CVEs beneath it render those columns blank. A parser
+// that reads the blank cell as an empty FixedVersion classifies a fixable
+// advisory as unfixable and parks it — measured 2026-12-10, 32
+// github-update-go records marked CVE-2026-97047 `"action": "park"` with
+// `fixed_version=` empty while the same row's CVE-2026-97044 carried 0.64.0.
+//
+// The predicate is the blank PACKAGE cell, never the blank fixed cell alone:
+// a genuine no-fix row has its own package and a populated status
+// (`affected`) with only the fixed column empty, so it must keep its empty
+// FixedVersion rather than inherit a patched version from an unrelated row.
+func inheritMergedTrivyCells(f ScannerFinding, prev *ScannerFinding) ScannerFinding {
+	if prev == nil || f.Package != "" || f.FixedVersion != "" {
+		return f
+	}
+	f.Package = prev.Package
+	f.FixedVersion = prev.FixedVersion
+	return f
 }
 
 // scannerFindingForLine builds one finding row from an ID-bearing scanner
