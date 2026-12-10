@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.29.3
 
 - fix: inherit the merged trivy cells a continuation row renders blank, instead of reading an empty `FixedVersion` and classifying a fixable advisory as unfixable. trivy draws one library cell across every CVE it reports for that library and merges the Status / Installed / Fixed cells the same way, so the second and later CVEs parse with all three columns empty — measured 2026-12-10, 32 `github-update-go` records marked CVE-2026-97047 `"action": "park"` with `fixed_version=` empty while the same row's CVE-2026-97044 carried `0.64.0`. The carry-forward is gated on the blank package cell, so a real no-fix row — its own package, status `affected`, only the fixed column empty — keeps its empty `FixedVersion` and the fix cannot invent a patched version
 - chore: bump `golang.org/x/net` v0.63.0 → v0.64.0. This repo's own `make trivy` gate was failing on CVE-2026-97044 and CVE-2026-97047 against that dependency, so the parser that reads the advisory was itself one of the records it mis-parsed
