@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- fix: inherit the merged trivy cells a continuation row renders blank, instead of reading an empty `FixedVersion` and classifying a fixable advisory as unfixable. trivy draws one library cell across every CVE it reports for that library and merges the Status / Installed / Fixed cells the same way, so the second and later CVEs parse with all three columns empty — measured 2026-12-10, 32 `github-update-go` records marked CVE-2026-97047 `"action": "park"` with `fixed_version=` empty while the same row's CVE-2026-97044 carried `0.64.0`. The carry-forward is gated on the blank package cell, so a real no-fix row — its own package, status `affected`, only the fixed column empty — keeps its empty `FixedVersion` and the fix cannot invent a patched version
+- chore: bump `golang.org/x/net` v0.63.0 → v0.64.0. This repo's own `make trivy` gate was failing on CVE-2026-97044 and CVE-2026-97047 against that dependency, so the parser that reads the advisory was itself one of the records it mis-parsed
+
 ## v0.29.2
 
 - chore: update Go to 1.27.5 and github.com/bborbe/agent to v0.151.0, github.com/bborbe/cqrs to v0.6.19, github.com/bborbe/errors to v1.7.2, github.com/bborbe/http to v1.29.0, github.com/bborbe/kafka to v1.30.5, github.com/bborbe/log to v1.7.11, github.com/bborbe/maintainer to v0.53.0, github.com/bborbe/sentry to v1.11.2, github.com/bborbe/service to v1.12.3, github.com/bborbe/time to v1.27.31, github.com/bborbe/vault-cli to v0.207.1, github.com/onsi/ginkgo/v2 to v2.36.0, github.com/onsi/gomega to v1.45.0

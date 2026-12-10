@@ -619,3 +619,59 @@ var _ = Describe("ScannerTable.Row", func() {
 		Expect(row.FixedVersion).To(Equal("v1.2.3"))
 	})
 })
+
+// A trivy table merges the Status / Installed / Fixed cells across CVEs that
+// share one library row: the first CVE carries the values, the rows beneath it
+// render those columns blank. Reading a blank cell as an empty FixedVersion
+// classifies a fixable advisory as unfixable and parks it — measured
+// 2026-12-10, 32 github-update-go records marked CVE-2026-97047
+// `"action": "park"` with `fixed_version=` empty while the same row's
+// CVE-2026-97044 carried 0.64.0.
+var _ = Describe("parseScannerOutput with merged trivy cells", func() {
+	// Captured verbatim from a real trivy run — the gate output recorded in
+	// Update Go bborbe-github-build-watcher d9e3756.md.
+	const capturedMergedRows = "│ golang.org/x/net │ CVE-2026-97044 │ UNKNOWN  │ fixed  │ v0.63.0           │ 0.64.0        │ [x/net/idna, net/http: excessive CPU consumption in IDNA │\n" +
+		"│                  │ CVE-2026-97047 │          │        │                   │               │ [http2: avoid O(N^2) in trailer deduplication]           │\n"
+
+	It("inherits the merged parent row's package and fixed version", func() {
+		rows := pkg.ParseScannerOutput("trivy", capturedMergedRows)
+		Expect(rows).To(HaveLen(2))
+
+		Expect(rows[0].ID).To(Equal("CVE-2026-97044"))
+		Expect(rows[0].Package).To(Equal("golang.org/x/net"))
+		Expect(rows[0].FixedVersion).To(Equal("0.64.0"))
+
+		// The merged child row: every merged cell is blank on the line.
+		Expect(rows[1].ID).To(Equal("CVE-2026-97047"))
+		Expect(rows[1].Package).To(Equal("golang.org/x/net"))
+		Expect(rows[1].FixedVersion).To(Equal("0.64.0"))
+	})
+
+	// A second merged pair with a different library, different ids and a
+	// different fixed version, so an implementation that special-cases
+	// CVE-2026-97047 — or the x/net row — fails here.
+	const constructedMergedRows = "│ golang.org/x/crypto │ CVE-2026-88001 │ HIGH     │ fixed  │ v0.38.0           │ 0.42.0        │ openpgp: weak key derivation                              │\n" +
+		"│                     │ CVE-2026-88002 │          │        │                   │               │ openpgp: another weak derivation                          │\n"
+
+	It("inherits for any library, not only the captured one", func() {
+		rows := pkg.ParseScannerOutput("trivy", constructedMergedRows)
+		Expect(rows).To(HaveLen(2))
+		Expect(rows[1].ID).To(Equal("CVE-2026-88002"))
+		Expect(rows[1].Package).To(Equal("golang.org/x/crypto"))
+		Expect(rows[1].FixedVersion).To(Equal("0.42.0"))
+	})
+
+	It("keeps an unfixable advisory empty", func() {
+		// A real no-fix row: its package cell and its status cell are both
+		// populated (`affected`), only the fixed column is empty. The
+		// carry-forward must not fire, or it would invent a patched version.
+		rows := pkg.ParseScannerOutput(
+			"trivy",
+			"│ example.com/lib │ CVE-2026-77001 │ HIGH │ affected │ v1.2.3 │        │ no fix available yet │\n",
+		)
+		Expect(rows).To(HaveLen(1))
+		Expect(rows[0].ID).To(Equal("CVE-2026-77001"))
+		Expect(rows[0].Package).To(Equal("example.com/lib"))
+		Expect(rows[0].FixedVersion).To(BeEmpty())
+	})
+})
