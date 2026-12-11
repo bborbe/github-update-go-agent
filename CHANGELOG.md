@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- fix: add `shellcheck` to the image's runtime `alpine` stage. A target repo's `make precommit` may lint its shell scripts — `bborbe/github-dark-factory-agent`'s `Makefile.precommit:15` runs `shellcheck -S warning hack/*.sh` — and the image carried no shellcheck, so the gate died with `/bin/sh: shellcheck: not found` (exit 127) and every repo that lints shell scripts was un-bumpable by `github-update-go`. `alpine:3.23` ships shellcheck 0.11.0, which passes that gate at `84dd209` (`rc=0`); 0.12.0 reports four pre-existing `hack/build-cluster.sh` findings (`rc=1`), so a base bump past 0.11 needs those fixed or shellcheck pinned
+
 ## v0.29.3
 
 - fix: inherit the merged trivy cells a continuation row renders blank, instead of reading an empty `FixedVersion` and classifying a fixable advisory as unfixable. trivy draws one library cell across every CVE it reports for that library and merges the Status / Installed / Fixed cells the same way, so the second and later CVEs parse with all three columns empty — measured 2026-12-10, 32 `github-update-go` records marked CVE-2026-97047 `"action": "park"` with `fixed_version=` empty while the same row's CVE-2026-97044 carried `0.64.0`. The carry-forward is gated on the blank package cell, so a real no-fix row — its own package, status `affected`, only the fixed column empty — keeps its empty `FixedVersion` and the fix cannot invent a patched version

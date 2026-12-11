@@ -34,8 +34,16 @@ FROM ${DOCKER_REGISTRY}/alpine:3.23 AS alpine
 # 'openssl'` (exit 2) — and the dispatcher re-runs the task every ~5 min forever
 # against the single job slot. python3/make/git/gh/jq/column/trivy were all already
 # present, so openssl was the only binary missing for that gate.
+# shellcheck: a target repo's gate may lint its shell scripts. Observed on
+# bborbe/github-dark-factory-agent, 2026-11-15: its Makefile.precommit:15 runs
+# `shellcheck -S warning hack/*.sh`, the image carried no shellcheck, and the
+# gate died with `/bin/sh: shellcheck: not found` (exit 127) — so every repo
+# that lints shell scripts was un-bumpable. alpine:3.23 ships shellcheck 0.11.0,
+# which passes that gate at 84dd209 (rc=0). 0.12.0 reports four pre-existing
+# hack/build-cluster.sh findings (SC2337 x3, SC2209) and exits 1, so a base bump
+# past 0.11 needs those fixed or shellcheck pinned.
 RUN apk --no-cache add ca-certificates curl bash git github-cli make jq util-linux nodejs npm gcc musl-dev \
-      libx11-dev libxtst-dev libxkbcommon-dev libxinerama-dev libxcursor-dev openssl \
+      libx11-dev libxtst-dev libxkbcommon-dev libxinerama-dev libxcursor-dev openssl shellcheck \
  && npm install -g --omit=dev --no-optional @anthropic-ai/claude-code \
  && npm cache clean --force \
  && rm -rf /root/.npm /tmp/*
