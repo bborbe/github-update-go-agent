@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.29.4
 
 - fix: add `shellcheck` to the image's runtime `alpine` stage. A target repo's `make precommit` may lint its shell scripts — `bborbe/github-dark-factory-agent`'s `Makefile.precommit:15` runs `shellcheck -S warning hack/*.sh` — and the image carried no shellcheck, so the gate died with `/bin/sh: shellcheck: not found` (exit 127) and every repo that lints shell scripts was un-bumpable by `github-update-go`. `alpine:3.23` ships shellcheck 0.11.0, which passes that gate at `84dd209` (`rc=0`); 0.12.0 reports four pre-existing `hack/build-cluster.sh` findings (`rc=1`), so a base bump past 0.11 needs those fixed or shellcheck pinned
 
