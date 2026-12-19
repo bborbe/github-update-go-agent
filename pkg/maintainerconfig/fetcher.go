@@ -28,6 +28,8 @@ import (
 	libhttp "github.com/bborbe/http"
 	libmaintainerconfig "github.com/bborbe/maintainer/maintainerconfig"
 	"github.com/golang/glog"
+
+	"github.com/bborbe/github-update-go-agent/pkg/githubapimetrics"
 )
 
 // Re-export the lib types so callers of this package need only one
@@ -137,7 +139,7 @@ func retryTransportFor(apiBase string) http.RoundTripper {
 		hosts = append(hosts, u.Hostname())
 	}
 	return libhttp.NewRoundTripperRetryWithBackoff(
-		http.DefaultTransport,
+		githubapimetrics.Transport(http.DefaultTransport),
 		libhttp.RetryBackoffOptions{RetryHosts: hosts, MaxWait: 1 * time.Second},
 	)
 }

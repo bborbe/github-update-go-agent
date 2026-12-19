@@ -30,6 +30,19 @@ Full design: [docs/design.md](docs/design.md). Built from the [bborbe/agent-clau
 | `KAFKA_BROKERS` | no | — | Required when `TASK_ID` is set |
 | `SENTRY_DSN` | no | — | Error reporting |
 | `GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override the GitHub REST API base. Exists for rate-limit probes: redirects the GitHub REST clients (fleet lister/file fetcher, maintainer-config fetcher) and the token preflight at a stub. Unset behaves exactly as before |
+| `SERVICE_NAME` | no | `github-update-go-agent` | Deployed workload name stamped on the `service` label of the `github_api_*` counters and on the Pushgateway grouping, so the lanes sharing this binary (`github-update-go-agent`, `build-fix-agent`, `vuln-fix-agent`, `github-fleet-scan`) report under their own name |
+| `CLUSTER` | no | `nuke` | Cluster name stamped on the `cluster` label of the `github_api_*` counters |
+
+## Metrics
+
+The binary pushes a per-run Prometheus registry to the Pushgateway (`PUSHGATEWAY_URL`) at exit, grouped `agent` + `task_type` + `service`.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `github_api_calls_total` | `service`, `credential`, `bucket`, `outcome`, `cluster` | GitHub API calls: one increment per REST round trip (including transport errors) and per `gh` invocation. `bucket` (`core`\|`search`\|`graphql`) is derived from the REST request path or the `gh` subcommand arguments; `outcome` is `success` or `error`; `credential` is the GitHub App id, never a token |
+| `github_api_rate_limited_total` | `service`, `credential`, `bucket`, `class`, `cluster` | GitHub rate-limit rejections on the REST path: 429, or 403 with `X-RateLimit-Remaining: 0` or a `Retry-After` header. `class` is currently always `unclassified` |
+
+The `gh` counter counts invocations, not the HTTP round trips `gh` makes inside one invocation (pagination, retries). Each run starts a fresh registry, so counters reset every run and `increase(...[1h])` reads the Pushgateway's last push.
 
 ## Creating a New Agent
 

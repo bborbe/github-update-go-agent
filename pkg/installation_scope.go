@@ -6,10 +6,11 @@ package pkg
 
 import (
 	"context"
-	"os/exec"
 	"strings"
 
 	"github.com/golang/glog"
+
+	"github.com/bborbe/github-update-go-agent/pkg/githubapimetrics"
 )
 
 // ScopeVerdict is the outcome of an installation-scope check.
@@ -54,7 +55,7 @@ type ghInstallationScope struct {
 
 // Allows implements InstallationScope via one paginated listing call.
 func (g *ghInstallationScope) Allows(ctx context.Context, repo string) ScopeVerdict {
-	cmd := exec.CommandContext(ctx,
+	cmd := githubapimetrics.CommandContext(ctx,
 		"gh", "api", "/installation/repositories",
 		"--paginate", "--jq", ".repositories[].full_name",
 	)

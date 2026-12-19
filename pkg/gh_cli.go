@@ -9,13 +9,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/bborbe/errors"
 	"github.com/golang/glog"
 
 	"github.com/bborbe/github-update-go-agent/pkg/git"
+	"github.com/bborbe/github-update-go-agent/pkg/githubapimetrics"
 )
 
 //counterfeiter:generate -o ../mocks/gh_cli.go --fake-name GhCli . GhCli
@@ -126,7 +126,10 @@ func (g *osExecGhCli) runPRCreate(
 	label string,
 ) ([]byte, error) {
 	// #nosec G204 -- binary is hardcoded gh; workdir is os.TempDir-rooted; head is the deterministic branch name
-	cmd := exec.CommandContext(ctx, "gh", prCreateArgs(base, head, title, body, target, label)...)
+	cmd := githubapimetrics.CommandContext(
+		ctx,
+		"gh",
+		prCreateArgs(base, head, title, body, target, label)...)
 	cmd.Dir = workdir
 	cmd.Env = g.cmdEnv()
 	return cmd.CombinedOutput()
@@ -174,7 +177,7 @@ func (g *osExecGhCli) FindOpenPRByHead(
 ) (string, error) {
 	// gh pr list --repo <repo> --head <head> --state open --json url
 	// #nosec G204 -- binary is hardcoded gh; repo comes from validated frontmatter; head is deterministic
-	cmd := exec.CommandContext(
+	cmd := githubapimetrics.CommandContext(
 		ctx,
 		"gh", "pr", "list",
 		"--repo", repo,
@@ -207,7 +210,15 @@ func (g *osExecGhCli) ViewPR(
 ) (string, bool, error) {
 	// gh pr view <url> --json state,isDraft
 	// #nosec G204 -- binary is hardcoded gh; prURL comes from the agent's own ## Result section
-	cmd := exec.CommandContext(ctx, "gh", "pr", "view", prURL, "--json", "state,isDraft")
+	cmd := githubapimetrics.CommandContext(
+		ctx,
+		"gh",
+		"pr",
+		"view",
+		prURL,
+		"--json",
+		"state,isDraft",
+	)
 	cmd.Env = g.cmdEnv()
 	out, err := cmd.Output()
 	if err != nil {
@@ -236,7 +247,7 @@ func (g *osExecGhCli) FetchFailedLogs(
 	repo, episodeSHA string,
 ) (string, error) {
 	// #nosec G204 -- binary is hardcoded gh; repo + episodeSHA come from task frontmatter
-	listCmd := exec.CommandContext(
+	listCmd := githubapimetrics.CommandContext(
 		ctx,
 		"gh", "run", "list",
 		"--repo", repo,
@@ -274,7 +285,7 @@ func (g *osExecGhCli) FetchFailedLogs(
 		return "", nil
 	}
 	// #nosec G204 -- binary is hardcoded gh; failingID comes from gh run list output; repo from validated frontmatter
-	logCmd := exec.CommandContext(
+	logCmd := githubapimetrics.CommandContext(
 		ctx,
 		"gh",
 		"run",

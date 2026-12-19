@@ -14,6 +14,7 @@ package main
 import (
 	"context"
 	"os"
+	"strconv"
 	"time"
 
 	agentlib "github.com/bborbe/agent"
@@ -34,6 +35,7 @@ import (
 
 	updatepkg "github.com/bborbe/github-update-go-agent/pkg"
 	"github.com/bborbe/github-update-go-agent/pkg/factory"
+	"github.com/bborbe/github-update-go-agent/pkg/githubapimetrics"
 	"github.com/bborbe/github-update-go-agent/pkg/githubauth"
 	"github.com/bborbe/github-update-go-agent/pkg/maintainerconfig"
 )
@@ -143,8 +145,10 @@ type application struct {
 	KafkaBrokers libkafka.Brokers        `required:"false" arg:"kafka-brokers" env:"KAFKA_BROKERS" usage:"Comma separated list of Kafka brokers"`
 	TaskID       agentlib.TaskIdentifier `required:"false" arg:"task-id"       env:"TASK_ID"       usage:"Agent task identifier for publishing results back to task controller"`
 
-	PushgatewayURL string `required:"false" arg:"pushgateway-url" env:"PUSHGATEWAY_URL" usage:"Prometheus PushGateway URL"          default:"http://pushgateway:9090"`
-	TaskType       string `required:"false" arg:"task-type"       env:"TASK_TYPE"       usage:"Task type label for metric grouping" default:"unknown"`
+	PushgatewayURL string `required:"false" arg:"pushgateway-url" env:"PUSHGATEWAY_URL" usage:"Prometheus PushGateway URL"                                                 default:"http://pushgateway:9090"`
+	TaskType       string `required:"false" arg:"task-type"       env:"TASK_TYPE"       usage:"Task type label for metric grouping"                                        default:"unknown"`
+	ServiceName    string `required:"false" arg:"service-name"    env:"SERVICE_NAME"    usage:"Deployed workload name stamped on the github_api_* counters' service label" default:"github-update-go-agent"`
+	Cluster        string `required:"false" arg:"cluster"         env:"CLUSTER"         usage:"Cluster name stamped on the github_api_* counters' cluster label"           default:"nuke"`
 
 	// Version is the image's embedded BUILD_GIT_VERSION (Dockerfile ARG → ENV,
 	// set from `git describe` at build time). Logged at startup so the job log
@@ -165,10 +169,14 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 	a.warnHumanReviewOwner()
 
 	registry := prometheus.NewRegistry()
+	githubapimetrics.Set(githubapimetrics.New(
+		registry, a.ServiceName, strconv.FormatInt(a.AppID, 10), a.Cluster,
+	))
 	jobMetrics := libmetrics.NewJobMetrics(registry, libtime.NewCurrentDateTime())
 	pusher := push.New(a.PushgatewayURL, libmetrics.BuildJobMetricsName(agentName)).
 		Grouping("agent", agentName).
 		Grouping("task_type", a.TaskType).
+		Grouping("service", a.ServiceName).
 		Collector(registry)
 	defer func() {
 		if err := pusher.PushContext(ctx); err != nil {
