@@ -23,6 +23,8 @@ import (
 	"github.com/bborbe/errors"
 	libhttp "github.com/bborbe/http"
 	"github.com/golang/glog"
+
+	"github.com/bborbe/github-update-go-agent/pkg/githubapimetrics"
 )
 
 // fleetRequestTimeout caps every GitHub API call the fleet scan makes.
@@ -140,7 +142,7 @@ func retryTransportFor(apiBase string) http.RoundTripper {
 		hosts = append(hosts, u.Hostname())
 	}
 	return libhttp.NewRoundTripperRetryWithBackoff(
-		http.DefaultTransport,
+		githubapimetrics.Transport(http.DefaultTransport),
 		libhttp.RetryBackoffOptions{RetryHosts: hosts, MaxWait: 1 * time.Second},
 	)
 }

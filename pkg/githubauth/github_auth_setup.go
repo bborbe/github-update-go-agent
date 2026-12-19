@@ -8,11 +8,12 @@ import (
 	"context"
 	stderrors "errors"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/bborbe/errors"
 	"github.com/golang/glog"
+
+	"github.com/bborbe/github-update-go-agent/pkg/githubapimetrics"
 )
 
 // maxCapturedOutputBytes bounds the captured gh stdout+stderr included in the
@@ -88,7 +89,7 @@ func defaultExecFunc(
 	args ...string,
 ) ([]byte, error) {
 	// #nosec G204 -- binary is hardcoded "gh" and args are hardcoded ["auth", "setup-git"]; no user input
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := githubapimetrics.CommandContext(ctx, name, args...)
 	if ghToken != "" {
 		// Minimal allowlisted env for the gh subprocess. Include HOME/PATH only
 		// when set, so an unset var never becomes an explicit empty "HOME=".
