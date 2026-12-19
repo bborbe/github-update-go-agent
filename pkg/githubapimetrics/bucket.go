@@ -60,7 +60,7 @@ func BucketFromArgs(args []string) string {
 			if strings.HasPrefix(args[1], "/search") || strings.HasPrefix(args[1], "search") {
 				return bucketSearch
 			}
-			if strings.HasPrefix(args[1], "graphql") {
+			if strings.HasPrefix(args[1], "graphql") || strings.HasPrefix(args[1], "/graphql") {
 				return bucketGraphQL
 			}
 		}

@@ -52,6 +52,13 @@ func (c *CountedCmd) CombinedOutput() ([]byte, error) {
 	return out, err
 }
 
+// Run runs the command and records the invocation outcome.
+func (c *CountedCmd) Run() error {
+	err := c.Cmd.Run()
+	c.record(err)
+	return err
+}
+
 func (c *CountedCmd) record(err error) {
 	c.once.Do(func() {
 		if !c.gh {

@@ -6,6 +6,8 @@ package githubapimetrics
 
 import "github.com/prometheus/client_golang/prometheus"
 
+//counterfeiter:generate -o ../../mocks/github_api_metrics.go --fake-name GitHubAPIMetrics . Recorder
+
 // Recorder records per-caller GitHub API counters. The service, credential
 // and cluster labels are bound at construction.
 type Recorder interface {

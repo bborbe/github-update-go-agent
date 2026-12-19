@@ -39,6 +39,11 @@ var _ = Describe("BucketFromArgs", func() {
 		Entry("gh api search/issues is search", []string{"api", "search/issues"}, "search"),
 		Entry("gh api /search/issues is search", []string{"api", "/search/issues"}, "search"),
 		Entry("gh api graphql is graphql", []string{"api", "graphql", "-f", "query=x"}, "graphql"),
+		Entry(
+			"gh api /graphql is graphql",
+			[]string{"api", "/graphql", "-f", "query=x"},
+			"graphql",
+		),
 		Entry("gh pr list is core", []string{"pr", "list", "--repo", "o/r"}, "core"),
 		Entry("gh pr create is core", []string{"pr", "create", "--draft"}, "core"),
 		Entry(
