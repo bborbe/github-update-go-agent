@@ -5,37 +5,74 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
-	"testing"
 
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/push"
 
 	"github.com/bborbe/github-update-go-agent/pkg/githubapimetrics"
 )
 
-// TestNewPusherPushesGithubAPICounters guards the grouping-label collision: the
-// github_api_* counters carry a `service` label, so a `Grouping("service", …)`
-// makes the pushgateway client fail the whole push ("already contains grouping
-// label service") and no counter ever leaves the pod. The lane is separated by
-// the job name instead.
-func TestNewPusherPushesGithubAPICounters(t *testing.T) {
-	var gotPath string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	registry := prometheus.NewRegistry()
-	githubapimetrics.Set(githubapimetrics.New(registry, "github-fleet-scan", "4355227", "nuke-dev"))
-
-	p := newPusher(srv.URL, "github-fleet-scan", "github-fleet-scan", registry)
-	if err := p.Push(); err != nil {
-		t.Fatalf("push: %v", err)
+var _ = Describe("newPusher", func() {
+	type pushedRequest struct {
+		path string
+		body string
 	}
-	if want := "/metrics/job/agent_job_github_fleet_scan"; !strings.Contains(gotPath, want) {
-		t.Fatalf("push path = %q, want substring %q", gotPath, want)
-	}
-}
+
+	It(
+		"pushes the github_api_* counters under a per-lane job name without a grouping-label collision",
+		func() {
+			got := make(chan pushedRequest, 1)
+			srv := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					got <- pushedRequest{path: r.URL.Path, body: string(body)}
+					w.WriteHeader(http.StatusOK)
+				}),
+			)
+			DeferCleanup(srv.Close)
+
+			registry := prometheus.NewRegistry()
+			githubapimetrics.Set(
+				githubapimetrics.New(registry, "github-fleet-scan", "4355227", "nuke-dev"),
+			)
+
+			pusher := newPusher(srv.URL, "github-fleet-scan", "github-fleet-scan", registry)
+			Expect(pusher.Push()).To(Succeed())
+
+			var req pushedRequest
+			Eventually(got).Should(Receive(&req))
+			Expect(req.path).To(ContainSubstring("/metrics/job/agent_job_github_fleet_scan"))
+			Expect(req.path).To(ContainSubstring("/agent/github-update-go-agent"))
+			Expect(req.path).To(ContainSubstring("/task_type/github-fleet-scan"))
+			Expect(req.body).To(ContainSubstring("github_api_calls_total"))
+			Expect(req.body).To(ContainSubstring("github-fleet-scan"))
+			Expect(req.body).To(ContainSubstring("4355227"))
+		},
+	)
+
+	It("fails when a grouping label collides with a counter label", func() {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		DeferCleanup(srv.Close)
+
+		registry := prometheus.NewRegistry()
+		githubapimetrics.Set(
+			githubapimetrics.New(registry, "github-fleet-scan", "4355227", "nuke-dev"),
+		)
+
+		// The pre-fix shape: a `service` grouping label collides with the
+		// counter's own `service` label and the client refuses the whole push.
+		pusher := push.New(srv.URL, "agent_job_github_update_go_agent").
+			Grouping("service", "github-fleet-scan").
+			Collector(registry)
+		Expect(
+			pusher.Push(),
+		).To(MatchError(ContainSubstring("already contains grouping label service")))
+	})
+})
