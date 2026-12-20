@@ -173,11 +173,7 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 		registry, a.ServiceName, strconv.FormatInt(a.AppID, 10), a.Cluster,
 	))
 	jobMetrics := libmetrics.NewJobMetrics(registry, libtime.NewCurrentDateTime())
-	pusher := push.New(a.PushgatewayURL, libmetrics.BuildJobMetricsName(agentName)).
-		Grouping("agent", agentName).
-		Grouping("task_type", a.TaskType).
-		Grouping("service", a.ServiceName).
-		Collector(registry)
+	pusher := newPusher(a.PushgatewayURL, a.TaskType, a.ServiceName, registry)
 	defer func() {
 		if err := pusher.PushContext(ctx); err != nil {
 			glog.Warningf("prometheus push failed: %v", err)
@@ -495,4 +491,21 @@ func (a *application) warnHumanReviewOwner() {
 	if warning := factory.HumanReviewOwnerWarning(a.HumanReviewOwner); warning != "" {
 		glog.Warning(warning)
 	}
+}
+
+// newPusher builds the Pushgateway pusher for one run. The job name carries the
+// lane's service name: the github_api_* counters already have a `service` label,
+// and a `Grouping("service", …)` would collide with it and fail the whole push
+// (prometheus pushgateway client: "already contains grouping label service").
+// The job name is what separates the four lanes that share this binary, and it
+// is the pilot's convention — github-update-go-watcher pushes under its service
+// name too.
+func newPusher(
+	pushgatewayURL, taskType, serviceName string,
+	registry *prometheus.Registry,
+) *push.Pusher {
+	return push.New(pushgatewayURL, libmetrics.BuildJobMetricsName(serviceName)).
+		Grouping("agent", agentName).
+		Grouping("task_type", taskType).
+		Collector(registry)
 }
