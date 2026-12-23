@@ -81,7 +81,7 @@ Prefer constrained `Bash(path:*)` forms over bare `Bash` to minimize shell attac
 ## Local Quick Test
 
 ```bash
-cd ~/Documents/workspaces/agent/agent/claude
+cd $HOME/code/agent/agent/claude
 go run . \
   --task-content "$(cat /path/to/task.md)" \
   --model sonnet \

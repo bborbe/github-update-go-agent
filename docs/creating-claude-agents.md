@@ -53,9 +53,9 @@ Your agent is the thin wrapper between the task pipeline and Claude Code. It:
 ### 1. Copy the template
 
 ```bash
-cp -r ~/Documents/workspaces/agent/agent/claude \
-      ~/Documents/workspaces/<your-repo>/agent/<domain>
-cd ~/Documents/workspaces/<your-repo>/agent/<domain>
+cp -r $HOME/code/agent/agent/claude \
+      $HOME/code/<your-repo>/agent/<domain>
+cd $HOME/code/<your-repo>/agent/<domain>
 ```
 
 Rename module in `go.mod`, update imports in `main.go`, `pkg/`.
