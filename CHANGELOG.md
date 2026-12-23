@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- docs: name the new code folder in README and docs
+
 ## v0.30.1
 
 - fix: push the per-run registry under a per-lane Pushgateway job name instead of a `Grouping("service", …)` label — the `github_api_*` counters already carry a `service` label, so the grouping label collided with it and the pushgateway client failed the whole push ("already contains grouping label service"), leaving no `github_api_*` series for any of the four agent lanes. The job name (`agent_job_<service>`) now separates the lanes, matching `github-update-go-watcher`.
