@@ -6,7 +6,7 @@ package factory
 
 import (
 	agentlib "github.com/bborbe/agent"
-	domain "github.com/bborbe/vault-cli/pkg/domain"
+	domain "github.com/bborbe/vault/pkg/domain"
 
 	updatepkg "github.com/bborbe/github-update-go-agent/pkg"
 )

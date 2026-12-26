@@ -8,7 +8,7 @@ import (
 	"context"
 
 	agentlib "github.com/bborbe/agent"
-	domain "github.com/bborbe/vault-cli/pkg/domain"
+	domain "github.com/bborbe/vault/pkg/domain"
 )
 
 // reassignDeclarationKey names the frontmatter key that declares an assignee
