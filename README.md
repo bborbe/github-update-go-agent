@@ -111,7 +111,9 @@ local runs silently:
 
 ## Build
 
-Two arms build the same image from the same checkout.
+Releases build automatically. `.maintainer.yaml` declares `dockerBuild: {autoBuild: true, destinations: [dockerhub, internal]}`: a release tag makes the prod `github-release-watcher` dispatch a BuildKit build Job that builds the tagged commit and pushes `docker.io/bborbe/github-update-go-agent:<tag>` and `docker.prod.nuke.benjamin-borbe.de:443/bborbe/github-update-go-agent:<tag>`. No manual publish step is needed for a release.
+
+Two manual arms remain for scratch and dev builds from a checkout; both build the same image.
 
 Local (the default) builds with the local Docker daemon, exactly as before:
 
@@ -119,7 +121,7 @@ Local (the default) builds with the local Docker daemon, exactly as before:
 make build
 ```
 
-Both arms build with `-mod=mod`, so the image build resolves Go modules over the network: `vendor/` is no longer used and is excluded from the build context. The local arm therefore needs proxy access at `docker build` time, which it did not need while it vendored first.
+Both manual arms build with `-mod=mod`, so the image build resolves Go modules over the network: `vendor/` is no longer used and is excluded from the build context. The local arm therefore needs proxy access at `docker build` time, which it did not need while it vendored first.
 
 Cluster builds inside the sun cluster as a Kubernetes Job and pushes to Docker Hub at `docker.io/bborbe/github-update-go-agent`:
 
