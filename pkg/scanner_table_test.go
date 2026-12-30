@@ -187,6 +187,70 @@ var _ = Describe("detectGateTargets", func() {
 	})
 })
 
+var _ = Describe("scanGateTargets", func() {
+	var (
+		ctx     context.Context
+		workdir string
+	)
+	writeMakefile := func(name, content string) {
+		Expect(os.WriteFile(filepath.Join(workdir, name), []byte(content), 0o644)).To(Succeed())
+	}
+
+	BeforeEach(func() {
+		ctx = context.Background()
+		var err error
+		workdir, err = os.MkdirTemp("", "scan-gate-targets-test-")
+		Expect(err).To(BeNil())
+	})
+	AfterEach(func() {
+		Expect(os.RemoveAll(workdir)).To(Succeed())
+	})
+
+	It("returns the scanner targets in preference order when the repo defines them", func() {
+		writeMakefile(
+			"Makefile.precommit",
+			"precommit: ensure format generate test check addlicense\n\t@:\n"+
+				"check: lint vet vulncheck osv-scanner trivy\n\t@:\n"+
+				"vulncheck:\n\t@:\nosv-scanner:\n\t@:\ntrivy:\n\t@:\n",
+		)
+		targets, err := pkg.ScanGateTargets(ctx, workdir)
+		Expect(err).To(BeNil())
+		Expect(targets).To(Equal([]string{"vulncheck", "osv-scanner", "trivy"}))
+	})
+
+	It("returns only the scanner targets the repo defines", func() {
+		writeMakefile(
+			"Makefile.precommit",
+			"precommit: check\n\t@:\ncheck: lint vulncheck\n\t@:\nvulncheck:\n\t@:\n",
+		)
+		targets, err := pkg.ScanGateTargets(ctx, workdir)
+		Expect(err).To(BeNil())
+		Expect(targets).To(Equal([]string{"vulncheck"}))
+	})
+
+	It("falls back to the gate targets when no scanner target is defined", func() {
+		writeMakefile("Makefile", ".PHONY: check\ncheck:\n\t@:\n")
+		targets, err := pkg.ScanGateTargets(ctx, workdir)
+		Expect(err).To(BeNil())
+		Expect(targets).To(Equal([]string{"check"}))
+	})
+
+	It("returns nil when neither a scanner target nor a gate target is defined", func() {
+		writeMakefile("Makefile", "build:\n\t@echo hi\n")
+		targets, err := pkg.ScanGateTargets(ctx, workdir)
+		Expect(err).To(BeNil())
+		Expect(targets).To(BeNil())
+	})
+
+	It("wraps a non-IsNotExist Makefile read failure", func() {
+		Expect(os.Mkdir(filepath.Join(workdir, "Makefile"), 0o755)).To(Succeed())
+		targets, err := pkg.ScanGateTargets(ctx, workdir)
+		Expect(err).NotTo(BeNil())
+		Expect(err.Error()).To(ContainSubstring("read Makefile"))
+		Expect(targets).To(BeNil())
+	})
+})
+
 var _ = Describe("validatePlanAgainstTable", func() {
 	var ctx = context.Background()
 

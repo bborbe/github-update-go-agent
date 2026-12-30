@@ -137,12 +137,42 @@ func (t ScannerTable) Row(id string) (ScannerFinding, bool) {
 // targets the planning step looks for (design § 4.3 planning).
 var knownGateTargets = []string{"precommit", "check", "vulncheck"}
 
+// knownScanTargets is the deterministic preference order of the dedicated
+// vulnerability-scanner targets the fleet scan runs when a repo defines them.
+// The scan only extracts advisory IDs, so it runs the scanners directly
+// instead of the aggregate precommit/check gates: precommit also runs go mod
+// tidy, format, generate and the whole test suite on every repo — work that
+// yields no finding, dominates the nightly run, and pushed it past the 3h
+// deadline once the fleet-scan GOCACHE was capped at 3 GB (2026-12-30).
+var knownScanTargets = []string{"vulncheck", "osv-scanner", "trivy"}
+
 // detectGateTargets reads <workdir>/Makefile (and Makefile.precommit when
 // present — the fleet convention keeps VULNCHECK_IGNORE and vulncheck
 // there) and returns the known gate targets that are actually defined, in
 // knownGateTargets preference order. Returns nil, nil when the Makefile is
 // missing or defines none of the known targets — the caller escalates.
 func detectGateTargets(ctx context.Context, workdir string) ([]string, error) {
+	return detectKnownTargets(ctx, workdir, knownGateTargets)
+}
+
+// scanGateTargets returns the targets the fleet scan runs for one repo: the
+// dedicated scanner targets the repo defines, in knownScanTargets order, or
+// the gate targets from detectGateTargets when it defines none of them.
+func scanGateTargets(ctx context.Context, workdir string) ([]string, error) {
+	targets, err := detectKnownTargets(ctx, workdir, knownScanTargets)
+	if err != nil {
+		return nil, err
+	}
+	if len(targets) > 0 {
+		return targets, nil
+	}
+	return detectGateTargets(ctx, workdir)
+}
+
+// detectKnownTargets reads <workdir>/Makefile and <workdir>/Makefile.precommit
+// and returns the names that are actually defined, in the given order. Returns
+// nil, nil when both files are missing.
+func detectKnownTargets(ctx context.Context, workdir string, names []string) ([]string, error) {
 	makefile, err := os.ReadFile(
 		filepath.Join(workdir, "Makefile"),
 	) // #nosec G304 -- workdir is os.TempDir-rooted; filename is constant
@@ -166,7 +196,7 @@ func detectGateTargets(ctx context.Context, workdir string) ([]string, error) {
 	}
 
 	var defined []string
-	for _, name := range knownGateTargets {
+	for _, name := range names {
 		if makefileTargetDefined(string(makefile), name) ||
 			makefileTargetDefined(string(precommit), name) {
 			defined = append(defined, name)

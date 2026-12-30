@@ -26,6 +26,7 @@ var (
 	TruncateToLines            = truncateToLines
 	ParseScannerOutput         = parseScannerOutput
 	DetectGateTargets          = detectGateTargets
+	ScanGateTargets            = scanGateTargets
 	LoadSuppressedVulnIDs      = loadSuppressedVulnIDs
 	ValidatePlanAgainstTable   = validatePlanAgainstTable
 	FilterSuppressedVulns      = filterSuppressedVulns
