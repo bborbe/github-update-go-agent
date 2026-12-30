@@ -391,14 +391,14 @@ func (s *fleetScanStep) classifyStale(
 	return withdrawnOnly(s.deps.Classifier.Classify(ctx, workdir, ids)), nil
 }
 
-// collectFindings runs every detected gate target and unions the advisory IDs
+// collectFindings runs every detected scan target and unions the advisory IDs
 // its output reports. Output is parsed even when the target exits non-zero; a
 // target that fails with no output is a gate failure and skips the repo.
 func (s *fleetScanStep) collectFindings(
 	ctx context.Context,
 	repo, workdir string,
 ) (map[string]bool, bool) {
-	targets, err := detectGateTargets(ctx, workdir)
+	targets, err := scanGateTargets(ctx, workdir)
 	if err != nil {
 		glog.Warningf("fleet-scan: detect gate targets repo=%s err=%v", repo, err)
 		return nil, false
