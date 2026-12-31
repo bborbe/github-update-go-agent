@@ -8,6 +8,20 @@ import (
 )
 
 type GitHubAPIMetrics struct {
+	AddCallsStub        func(string, string, float64)
+	addCallsMutex       sync.RWMutex
+	addCallsArgsForCall []struct {
+		arg1 string
+		arg2 string
+		arg3 float64
+	}
+	AddRateLimitedStub        func(string, string, float64)
+	addRateLimitedMutex       sync.RWMutex
+	addRateLimitedArgsForCall []struct {
+		arg1 string
+		arg2 string
+		arg3 float64
+	}
 	IncCallStub        func(string, string)
 	incCallMutex       sync.RWMutex
 	incCallArgsForCall []struct {
@@ -22,6 +36,74 @@ type GitHubAPIMetrics struct {
 	}
 	invocations      map[string][][]interface{}
 	invocationsMutex sync.RWMutex
+}
+
+func (fake *GitHubAPIMetrics) AddCalls(arg1 string, arg2 string, arg3 float64) {
+	fake.addCallsMutex.Lock()
+	fake.addCallsArgsForCall = append(fake.addCallsArgsForCall, struct {
+		arg1 string
+		arg2 string
+		arg3 float64
+	}{arg1, arg2, arg3})
+	stub := fake.AddCallsStub
+	fake.recordInvocation("AddCalls", []interface{}{arg1, arg2, arg3})
+	fake.addCallsMutex.Unlock()
+	if stub != nil {
+		fake.AddCallsStub(arg1, arg2, arg3)
+	}
+}
+
+func (fake *GitHubAPIMetrics) AddCallsCallCount() int {
+	fake.addCallsMutex.RLock()
+	defer fake.addCallsMutex.RUnlock()
+	return len(fake.addCallsArgsForCall)
+}
+
+func (fake *GitHubAPIMetrics) AddCallsCalls(stub func(string, string, float64)) {
+	fake.addCallsMutex.Lock()
+	defer fake.addCallsMutex.Unlock()
+	fake.AddCallsStub = stub
+}
+
+func (fake *GitHubAPIMetrics) AddCallsArgsForCall(i int) (string, string, float64) {
+	fake.addCallsMutex.RLock()
+	defer fake.addCallsMutex.RUnlock()
+	argsForCall := fake.addCallsArgsForCall[i]
+	return argsForCall.arg1, argsForCall.arg2, argsForCall.arg3
+}
+
+func (fake *GitHubAPIMetrics) AddRateLimited(arg1 string, arg2 string, arg3 float64) {
+	fake.addRateLimitedMutex.Lock()
+	fake.addRateLimitedArgsForCall = append(fake.addRateLimitedArgsForCall, struct {
+		arg1 string
+		arg2 string
+		arg3 float64
+	}{arg1, arg2, arg3})
+	stub := fake.AddRateLimitedStub
+	fake.recordInvocation("AddRateLimited", []interface{}{arg1, arg2, arg3})
+	fake.addRateLimitedMutex.Unlock()
+	if stub != nil {
+		fake.AddRateLimitedStub(arg1, arg2, arg3)
+	}
+}
+
+func (fake *GitHubAPIMetrics) AddRateLimitedCallCount() int {
+	fake.addRateLimitedMutex.RLock()
+	defer fake.addRateLimitedMutex.RUnlock()
+	return len(fake.addRateLimitedArgsForCall)
+}
+
+func (fake *GitHubAPIMetrics) AddRateLimitedCalls(stub func(string, string, float64)) {
+	fake.addRateLimitedMutex.Lock()
+	defer fake.addRateLimitedMutex.Unlock()
+	fake.AddRateLimitedStub = stub
+}
+
+func (fake *GitHubAPIMetrics) AddRateLimitedArgsForCall(i int) (string, string, float64) {
+	fake.addRateLimitedMutex.RLock()
+	defer fake.addRateLimitedMutex.RUnlock()
+	argsForCall := fake.addRateLimitedArgsForCall[i]
+	return argsForCall.arg1, argsForCall.arg2, argsForCall.arg3
 }
 
 func (fake *GitHubAPIMetrics) IncCall(arg1 string, arg2 string) {

@@ -15,6 +15,12 @@ type Recorder interface {
 	IncCall(bucket string, outcome string)
 	// IncRateLimited counts one rate-limited response. class: "unclassified".
 	IncRateLimited(bucket string, class string)
+	// AddCalls adds delta to the call counter for bucket/outcome. A run-once
+	// process uses it to carry the value a previous run already pushed, so the
+	// pushed series stays cumulative across runs.
+	AddCalls(bucket string, outcome string, delta float64)
+	// AddRateLimited adds delta to the rate-limited counter for bucket/class.
+	AddRateLimited(bucket string, class string, delta float64)
 }
 
 // New registers the two shared github_api_* counters on registerer and
@@ -83,4 +89,16 @@ func (m *recorder) IncRateLimited(bucket string, class string) {
 	m.rateLimited.WithLabelValues(
 		m.service, m.credential, bucket, class, m.cluster,
 	).Inc()
+}
+
+func (m *recorder) AddCalls(bucket string, outcome string, delta float64) {
+	m.calls.WithLabelValues(
+		m.service, m.credential, bucket, outcome, m.cluster,
+	).Add(delta)
+}
+
+func (m *recorder) AddRateLimited(bucket string, class string, delta float64) {
+	m.rateLimited.WithLabelValues(
+		m.service, m.credential, bucket, class, m.cluster,
+	).Add(delta)
 }
