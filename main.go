@@ -353,7 +353,7 @@ func (a *application) buildRun(
 		resolvedToken,
 		claudeEnv,
 		factory.CreateGitOps(),
-		factory.CreateGhCli(resolvedToken),
+		factory.CreateGhCli(resolvedToken, libtime.NewCurrentDateTime()),
 		factory.CreateGateRunner(),
 		factory.CreateClaudeProber(a.ClaudeConfigDir),
 		prTarget,

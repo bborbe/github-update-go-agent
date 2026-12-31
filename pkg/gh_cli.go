@@ -75,11 +75,12 @@ type GhCli interface {
 }
 
 // NewOSExecGhCli returns a GhCli implementation that shells out to the gh
-// binary with a minimal allowlisted env (GH_TOKEN, HOME, PATH).
-func NewOSExecGhCli(ghToken string) GhCli {
+// binary with a minimal allowlisted env (GH_TOKEN, HOME, PATH). The clock is
+// injected for the X-RateLimit-Reset delta arithmetic.
+func NewOSExecGhCli(ghToken string, currentDateTime libtime.CurrentDateTimeGetter) GhCli {
 	return &osExecGhCli{
 		ghToken:         ghToken,
-		currentDateTime: libtime.NewCurrentDateTime(),
+		currentDateTime: currentDateTime,
 	}
 }
 

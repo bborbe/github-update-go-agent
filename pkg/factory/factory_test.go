@@ -14,6 +14,7 @@ import (
 	delivery "github.com/bborbe/agent/delivery"
 	libkafka "github.com/bborbe/kafka"
 	kafkamocks "github.com/bborbe/kafka/mocks"
+	libtime "github.com/bborbe/time"
 	domain "github.com/bborbe/vault/pkg/domain"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -38,7 +39,7 @@ var _ = Describe("CreateAgentProvider", func() {
 			"gh-token",
 			map[string]string{},
 			factory.CreateGitOps(),
-			factory.CreateGhCli("gh-token"),
+			factory.CreateGhCli("gh-token", libtime.NewCurrentDateTime()),
 			factory.CreateGateRunner(),
 			factory.CreateClaudeProber(""),
 			updatepkg.PRTargetDraft,
@@ -186,7 +187,7 @@ var _ = Describe("CreateAgent", func() {
 			"",
 			nil,
 			factory.CreateGitOps(),
-			factory.CreateGhCli(""),
+			factory.CreateGhCli("", libtime.NewCurrentDateTime()),
 			factory.CreateGateRunner(),
 			factory.CreateClaudeProber(""),
 			updatepkg.PRTargetDraft,

@@ -15,6 +15,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	libtime "github.com/bborbe/time"
+
 	pkg "github.com/bborbe/github-update-go-agent/pkg"
 )
 
@@ -264,7 +266,7 @@ esac`, failOn, marker, marker))
 
 	It("retries CreatePR after a rate-limited gh pr create", func() {
 		dir := failOnceGh("pr create")
-		url, err := pkg.NewOSExecGhCli("token").CreatePR(
+		url, err := pkg.NewOSExecGhCli("token", libtime.NewCurrentDateTime()).CreatePR(
 			context.Background(), dir, "master", "fix/x", "title", "body",
 			pkg.PRTargetDraft, "",
 		)
@@ -274,7 +276,7 @@ esac`, failOn, marker, marker))
 
 	It("retries FindOpenPRByHead after a rate-limited gh pr list", func() {
 		failOnceGh("pr list")
-		url, err := pkg.NewOSExecGhCli("token").FindOpenPRByHead(
+		url, err := pkg.NewOSExecGhCli("token", libtime.NewCurrentDateTime()).FindOpenPRByHead(
 			context.Background(), "o/r", "fix/x",
 		)
 		Expect(err).NotTo(HaveOccurred())
@@ -283,7 +285,7 @@ esac`, failOn, marker, marker))
 
 	It("retries ViewPR after a rate-limited gh pr view", func() {
 		failOnceGh("pr view")
-		state, isDraft, err := pkg.NewOSExecGhCli("token").ViewPR(
+		state, isDraft, err := pkg.NewOSExecGhCli("token", libtime.NewCurrentDateTime()).ViewPR(
 			context.Background(), "https://github.com/o/r/pull/1",
 		)
 		Expect(err).NotTo(HaveOccurred())
@@ -293,7 +295,7 @@ esac`, failOn, marker, marker))
 
 	It("retries FetchFailedLogs after a rate-limited gh run list", func() {
 		failOnceGh("run list")
-		logs, err := pkg.NewOSExecGhCli("token").FetchFailedLogs(
+		logs, err := pkg.NewOSExecGhCli("token", libtime.NewCurrentDateTime()).FetchFailedLogs(
 			context.Background(), "o/r", "abc1234",
 		)
 		Expect(err).NotTo(HaveOccurred())
@@ -302,7 +304,7 @@ esac`, failOn, marker, marker))
 
 	It("retries FetchFailedLogs after a rate-limited gh run view", func() {
 		failOnceGh("run view")
-		logs, err := pkg.NewOSExecGhCli("token").FetchFailedLogs(
+		logs, err := pkg.NewOSExecGhCli("token", libtime.NewCurrentDateTime()).FetchFailedLogs(
 			context.Background(), "o/r", "abc1234",
 		)
 		Expect(err).NotTo(HaveOccurred())
@@ -316,7 +318,7 @@ esac`, failOn, marker, marker))
 echo x >> %q
 echo "HTTP 404: Not Found" >&2
 exit 1`, countFile))
-		_, err := pkg.NewOSExecGhCli("token").FindOpenPRByHead(
+		_, err := pkg.NewOSExecGhCli("token", libtime.NewCurrentDateTime()).FindOpenPRByHead(
 			context.Background(), "o/r", "fix/x",
 		)
 		Expect(err).To(HaveOccurred())

@@ -9,6 +9,7 @@ import (
 
 	agentlib "github.com/bborbe/agent"
 	claudelib "github.com/bborbe/agent/claude"
+	libtime "github.com/bborbe/time"
 	domain "github.com/bborbe/vault/pkg/domain"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -40,7 +41,7 @@ var _ = Describe("FleetScanFactory", func() {
 			"gh-token",
 			map[string]string{},
 			factory.CreateGitOps(),
-			factory.CreateGhCli("gh-token"),
+			factory.CreateGhCli("gh-token", libtime.NewCurrentDateTime()),
 			factory.CreateGateRunner(),
 			factory.CreateClaudeProber(""),
 			updatepkg.PRTargetDraft,
