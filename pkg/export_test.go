@@ -23,14 +23,23 @@ var (
 	InjectToken                = injectToken
 	PRCreateArgs               = prCreateArgs
 	IsMissingLabelError        = isMissingLabelError
-	TruncateToLines            = truncateToLines
-	ParseScannerOutput         = parseScannerOutput
-	DetectGateTargets          = detectGateTargets
-	ScanGateTargets            = scanGateTargets
-	LoadSuppressedVulnIDs      = loadSuppressedVulnIDs
-	ValidatePlanAgainstTable   = validatePlanAgainstTable
-	FilterSuppressedVulns      = filterSuppressedVulns
-	RenderScannerTable         = renderScannerTable
+	// gh CLI retry seams: the bound constants and the retry loop, so pkg_test
+	// can assert the wait cap, the attempt count, and the non-rate-limit
+	// no-retry case without sleeping.
+	GhRetryMaxAttempts       = ghRetryMaxAttempts
+	GhRetryMaxWait           = ghRetryMaxWait
+	GhRetryDefaultWait       = ghRetryDefaultWait
+	RunGhWithRateLimitRetry  = runGhWithRateLimitRetry
+	IsGhRateLimitFailure     = isGhRateLimitFailure
+	GhRateLimitWait          = ghRateLimitWait
+	TruncateToLines          = truncateToLines
+	ParseScannerOutput       = parseScannerOutput
+	DetectGateTargets        = detectGateTargets
+	ScanGateTargets          = scanGateTargets
+	LoadSuppressedVulnIDs    = loadSuppressedVulnIDs
+	ValidatePlanAgainstTable = validatePlanAgainstTable
+	FilterSuppressedVulns    = filterSuppressedVulns
+	RenderScannerTable       = renderScannerTable
 	// ParseAdvisoryBlock / AdvisoryFinding / CollapseExternalDuplicates expose
 	// the external-advisory ingestion seams (spec 007) so pkg_test can assert
 	// the frozen block contract, the `external:<source>` row label, and the
