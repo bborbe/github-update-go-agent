@@ -169,12 +169,23 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 	a.warnHumanReviewOwner()
 
 	registry := prometheus.NewRegistry()
-	githubapimetrics.Set(githubapimetrics.New(
+	recorder := githubapimetrics.New(
 		registry, a.ServiceName, strconv.FormatInt(a.AppID, 10), a.Cluster,
-	))
+	)
+	githubapimetrics.Set(recorder)
 	jobMetrics := libmetrics.NewJobMetrics(registry, libtime.NewCurrentDateTime())
 	pusher := newPusher(a.PushgatewayURL, a.TaskType, a.ServiceName, registry)
 	defer func() {
+		// The pushgateway replaces the group's series on every push, so read the
+		// previous group's values back and add them to this run's counters first:
+		// the pushed value is then cumulative across runs and increase() counts
+		// each run instead of reading a flat series. A failed read-back is logged
+		// and the run still pushes its own values.
+		if err := githubapimetrics.AccumulatePreviousCounters(
+			ctx, nil, a.PushgatewayURL, a.pushGroupLabels(), recorder,
+		); err != nil {
+			glog.Warningf("accumulate previous github api counters failed: %v", err)
+		}
 		if err := pusher.PushContext(ctx); err != nil {
 			glog.Warningf("prometheus push failed: %v", err)
 			return
@@ -508,4 +519,14 @@ func newPusher(
 		Grouping("agent", agentName).
 		Grouping("task_type", taskType).
 		Collector(registry)
+}
+
+// pushGroupLabels returns the pushgateway grouping labels of this run's group,
+// used to read the previous run's counter values back before the push.
+func (a *application) pushGroupLabels() map[string]string {
+	return map[string]string{
+		"job":       libmetrics.BuildJobMetricsName(a.ServiceName),
+		"agent":     agentName,
+		"task_type": a.TaskType,
+	}
 }

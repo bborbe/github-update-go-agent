@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- fix: accumulate the previously pushed github_api_* counter values before the run-once Pushgateway push, so increase() counts each run instead of reading a flat series
+
 ## v0.30.6
 
 - fix: fleet scan runs the dedicated scanner targets (`vulncheck`, `osv-scanner`, `trivy`) when a repo defines them instead of the aggregate `precommit`/`check` gates, falling back to the gate targets when none is defined — `precommit` also runs go mod tidy, format, generate and the whole test suite per repo, which dominated the nightly run and pushed it past its 3h deadline once the fleet-scan GOCACHE was capped at 3 GB
