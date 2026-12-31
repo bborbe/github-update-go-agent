@@ -4,7 +4,13 @@
 
 package githubapimetrics
 
-import "net/http"
+import (
+	"bytes"
+	"io"
+	"net/http"
+
+	libhttp "github.com/bborbe/http"
+)
 
 // Transport wraps inner so every round trip is counted into the installed
 // recorder (see Current). A nil recorder passes requests through unchanged.
@@ -39,8 +45,37 @@ func record(req *http.Request, resp *http.Response, err error) {
 	}
 	rec.IncCall(bucket, outcome)
 	if isRateLimitedResponse(resp) {
-		rec.IncRateLimited(bucket, classUnclassified)
+		rec.IncRateLimited(bucket, rateLimitClass(resp))
 	}
+}
+
+// rateLimitClass classifies resp with the shared GitHub rate-limit rule
+// (bborbe/http ClassifyRateLimitResponse). The response body is read into a
+// copy and restored so the caller still reads the full body.
+func rateLimitClass(resp *http.Response) string {
+	switch libhttp.ClassifyRateLimitResponse(resp, readAndRestoreBody(resp)) {
+	case libhttp.RateLimitClassPrimary:
+		return classPrimary
+	case libhttp.RateLimitClassSecondary:
+		return classSecondary
+	default:
+		return classUnclassified
+	}
+}
+
+// readAndRestoreBody reads resp.Body to EOF and replaces it with a fresh
+// reader over the same bytes, so the caller still reads the full body.
+func readAndRestoreBody(resp *http.Response) []byte {
+	if resp == nil || resp.Body == nil {
+		return nil
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	if err != nil {
+		return nil
+	}
+	return body
 }
 
 func bucketOfRequest(req *http.Request) string {

@@ -14,13 +14,15 @@ const (
 	outcomeSuccess = "success"
 	outcomeError   = "error"
 
+	classPrimary      = "primary"
+	classSecondary    = "secondary"
 	classUnclassified = "unclassified"
 )
 
 var (
 	buckets  = []string{bucketCore, bucketSearch, bucketGraphQL}
 	outcomes = []string{outcomeSuccess, outcomeError}
-	classes  = []string{classUnclassified}
+	classes  = []string{classPrimary, classSecondary, classUnclassified}
 )
 
 // BucketFromPath returns the GitHub rate-limit bucket a REST request spends,

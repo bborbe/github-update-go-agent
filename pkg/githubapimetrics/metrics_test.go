@@ -62,33 +62,35 @@ func callsValue(
 	return value
 }
 
-// rateLimitedValue reads github_api_rate_limited_total for one bucket.
+// rateLimitedValue reads github_api_rate_limited_total for one bucket and class.
 func rateLimitedValue(
 	reg *prometheus.Registry,
-	service, credential, bucket string,
+	service, credential, bucket, class string,
 ) float64 {
 	value, ok := seriesValue(reg, "github_api_rate_limited_total", map[string]string{
 		"service":    service,
 		"credential": credential,
 		"bucket":     bucket,
-		"class":      "unclassified",
+		"class":      class,
 		"cluster":    "test-cluster",
 	})
-	Expect(ok).To(BeTrue(), "rate_limited series %s missing", bucket)
+	Expect(ok).To(BeTrue(), "rate_limited series %s/%s missing", bucket, class)
 	return value
 }
 
 var _ = Describe("New", func() {
-	It("pre-initialises 6 call series and 3 rate-limited series to zero", func() {
+	It("pre-initialises 6 call series and 9 rate-limited series to zero", func() {
 		reg := prometheus.NewRegistry()
 		githubapimetrics.New(reg, "test-service", "4355227", "test-cluster")
 
 		Expect(testutil.CollectAndCount(reg, "github_api_calls_total")).To(Equal(6))
-		Expect(testutil.CollectAndCount(reg, "github_api_rate_limited_total")).To(Equal(3))
+		Expect(testutil.CollectAndCount(reg, "github_api_rate_limited_total")).To(Equal(9))
 		for _, bucket := range []string{"core", "search", "graphql"} {
 			Expect(callsValue(reg, "test-service", "4355227", bucket, "success")).To(Equal(0.0))
 			Expect(callsValue(reg, "test-service", "4355227", bucket, "error")).To(Equal(0.0))
-			Expect(rateLimitedValue(reg, "test-service", "4355227", bucket)).To(Equal(0.0))
+			for _, class := range []string{"primary", "secondary", "unclassified"} {
+				Expect(rateLimitedValue(reg, "test-service", "4355227", bucket, class)).To(Equal(0.0))
+			}
 		}
 	})
 
@@ -98,9 +100,9 @@ var _ = Describe("New", func() {
 			githubapimetrics.New(reg, service, "4355244", "test-cluster")
 
 			Expect(testutil.CollectAndCount(reg, "github_api_calls_total")).To(Equal(6))
-			Expect(testutil.CollectAndCount(reg, "github_api_rate_limited_total")).To(Equal(3))
+			Expect(testutil.CollectAndCount(reg, "github_api_rate_limited_total")).To(Equal(9))
 			Expect(callsValue(reg, service, "4355244", "core", "success")).To(Equal(0.0))
-			Expect(rateLimitedValue(reg, service, "4355244", "core")).To(Equal(0.0))
+			Expect(rateLimitedValue(reg, service, "4355244", "core", "unclassified")).To(Equal(0.0))
 		},
 		Entry("github-update-go-agent", "github-update-go-agent"),
 		Entry("build-fix-agent", "build-fix-agent"),
@@ -115,6 +117,6 @@ var _ = Describe("New", func() {
 		rec.IncRateLimited("core", "unclassified")
 
 		Expect(callsValue(reg, "test-inc", "4355227", "core", "success")).To(Equal(1.0))
-		Expect(rateLimitedValue(reg, "test-inc", "4355227", "core")).To(Equal(1.0))
+		Expect(rateLimitedValue(reg, "test-inc", "4355227", "core", "unclassified")).To(Equal(1.0))
 	})
 })
