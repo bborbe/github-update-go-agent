@@ -80,7 +80,7 @@ var _ = Describe("Previous counter accumulation", func() {
 			callsValue(reg, "github-fleet-scan", "test-accum", "core", "success"),
 		).To(Equal(494.0))
 		Expect(callsValue(reg, "github-fleet-scan", "test-accum", "core", "error")).To(Equal(177.0))
-		Expect(rateLimitedValue(reg, "github-fleet-scan", "test-accum", "core")).To(Equal(5.0))
+		Expect(rateLimitedValue(reg, "github-fleet-scan", "test-accum", "core", "unclassified")).To(Equal(5.0))
 	})
 
 	It("returns an error when the pushgateway answers non-200", func() {

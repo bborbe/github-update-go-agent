@@ -6,6 +6,7 @@ package githubapimetrics_test
 
 import (
 	stderrors "errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 
@@ -68,7 +69,7 @@ var _ = Describe("Transport", func() {
 	DescribeTable(
 		"records status and rate-limit signals",
 		func(status int, header map[string]string, path, bucket, credential string,
-			wantCallsSuccess, wantCallsError, wantRateLimited float64) {
+			wantCallsSuccess, wantCallsError float64, wantClass string) {
 			srv := httptest.NewServer(
 				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					for key, value := range header {
@@ -95,9 +96,15 @@ var _ = Describe("Transport", func() {
 			Expect(
 				callsValue(reg, "test-status", credential, bucket, "error"),
 			).To(Equal(wantCallsError))
-			Expect(
-				rateLimitedValue(reg, "test-status", credential, bucket),
-			).To(Equal(wantRateLimited))
+			for _, class := range []string{"primary", "secondary", "unclassified"} {
+				want := float64(0)
+				if class == wantClass {
+					want = 1
+				}
+				Expect(
+					rateLimitedValue(reg, "test-status", credential, bucket, class),
+				).To(Equal(want))
+			}
 		},
 		Entry(
 			"429 on core path",
@@ -108,7 +115,7 @@ var _ = Describe("Transport", func() {
 			"test-429",
 			0.0,
 			1.0,
-			1.0,
+			"unclassified",
 		),
 		Entry(
 			"403 with exhausted quota on core path",
@@ -121,7 +128,7 @@ var _ = Describe("Transport", func() {
 			"test-403-rem",
 			0.0,
 			1.0,
-			1.0,
+			"primary",
 		),
 		Entry(
 			"403 with retry-after on search path",
@@ -134,7 +141,7 @@ var _ = Describe("Transport", func() {
 			"test-403-ra",
 			0.0,
 			1.0,
-			1.0,
+			"secondary",
 		),
 		Entry(
 			"403 with remaining quota is not rate limited",
@@ -147,7 +154,7 @@ var _ = Describe("Transport", func() {
 			"test-403-ok",
 			0.0,
 			1.0,
-			0.0,
+			"",
 		),
 		Entry(
 			"404 is an error, not rate limited",
@@ -158,7 +165,7 @@ var _ = Describe("Transport", func() {
 			"test-404",
 			0.0,
 			1.0,
-			0.0,
+			"",
 		),
 		Entry(
 			"200 is success",
@@ -169,7 +176,7 @@ var _ = Describe("Transport", func() {
 			"test-200",
 			1.0,
 			0.0,
-			0.0,
+			"",
 		),
 	)
 
@@ -184,7 +191,33 @@ var _ = Describe("Transport", func() {
 
 		Expect(callsValue(reg, "test-err", "test-cred", "search", "error")).To(Equal(1.0))
 		Expect(callsValue(reg, "test-err", "test-cred", "search", "success")).To(Equal(0.0))
-		Expect(rateLimitedValue(reg, "test-err", "test-cred", "search")).To(Equal(0.0))
+		Expect(rateLimitedValue(reg, "test-err", "test-cred", "search", "unclassified")).To(Equal(0.0))
+	})
+
+	It("leaves the response body readable for the caller after classifying", func() {
+		const body = `{"message":"API rate limit exceeded"}`
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(body))
+		}))
+		DeferCleanup(srv.Close)
+
+		reg := prometheus.NewRegistry()
+		client := newTestClient(
+			githubapimetrics.New(reg, "test-body-readable", "test-cred", "test-cluster"),
+		)
+
+		resp, err := client.Get(srv.URL + "/repos/o/r/pulls")
+		Expect(err).NotTo(HaveOccurred())
+		read, readErr := io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(string(read)).To(Equal(body))
+		Expect(resp.Body.Close()).To(Succeed())
+
+		Expect(
+			rateLimitedValue(reg, "test-body-readable", "test-cred", "core", "primary"),
+		).To(Equal(1.0))
 	})
 
 	It("passes through uncounted when no recorder is installed", func() {
