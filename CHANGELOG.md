@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.31.1
 
 - fix: route every `gh` CLI call in `pkg/gh_cli.go` through a bounded rate-limit retry (`ghRetryMaxAttempts` 3 total attempts, `ghRetryMaxWait` 30s per wait) that follows the wait or reset time GitHub reports and logs `gh retry attempt=<n> wait=<duration>` / `gh retry succeeded attempt=<n>` at `V(0)`, so a rate-limited `gh` invocation no longer ends the agent's work item
 
