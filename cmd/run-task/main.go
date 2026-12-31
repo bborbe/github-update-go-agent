@@ -217,7 +217,7 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 		a.GhToken,
 		claudeEnv,
 		factory.CreateGitOps(),
-		factory.CreateGhCli(a.GhToken),
+		factory.CreateGhCli(a.GhToken, libtime.NewCurrentDateTime()),
 		factory.CreateGateRunner(),
 		factory.CreateClaudeProber(a.ClaudeConfigDir),
 		prTarget,

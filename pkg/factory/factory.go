@@ -117,8 +117,11 @@ func CreateGitOps() git.GitOps {
 }
 
 // CreateGhCli wires the os/exec gh CLI seam with the resolved GitHub token.
-func CreateGhCli(ghToken string) updatepkg.GhCli {
-	return updatepkg.NewOSExecGhCli(ghToken)
+func CreateGhCli(
+	ghToken string,
+	currentDateTime libtime.CurrentDateTimeGetter,
+) updatepkg.GhCli {
+	return updatepkg.NewOSExecGhCli(ghToken, currentDateTime)
 }
 
 // CreateGateRunner wires the os/exec make gate runner.

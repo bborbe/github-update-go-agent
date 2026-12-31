@@ -10,12 +10,28 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/bborbe/errors"
+	libtime "github.com/bborbe/time"
 	"github.com/golang/glog"
 
 	"github.com/bborbe/github-update-go-agent/pkg/git"
 	"github.com/bborbe/github-update-go-agent/pkg/githubapimetrics"
+)
+
+const (
+	// ghRetryMaxAttempts bounds the total attempts for one gh invocation:
+	// the initial call plus two rate-limit retries.
+	ghRetryMaxAttempts = 3
+
+	// ghRetryMaxWait caps a single wait between gh attempts. A wait GitHub
+	// reports above this is capped at it.
+	ghRetryMaxWait = 30 * time.Second
+
+	// ghRetryDefaultWait is waited when a rate-limit failure reports no wait
+	// or reset time.
+	ghRetryDefaultWait = 5 * time.Second
 )
 
 //counterfeiter:generate -o ../mocks/gh_cli.go --fake-name GhCli . GhCli
@@ -59,13 +75,53 @@ type GhCli interface {
 }
 
 // NewOSExecGhCli returns a GhCli implementation that shells out to the gh
-// binary with a minimal allowlisted env (GH_TOKEN, HOME, PATH).
-func NewOSExecGhCli(ghToken string) GhCli {
-	return &osExecGhCli{ghToken: ghToken}
+// binary with a minimal allowlisted env (GH_TOKEN, HOME, PATH). The clock is
+// injected for the X-RateLimit-Reset delta arithmetic.
+func NewOSExecGhCli(ghToken string, currentDateTime libtime.CurrentDateTimeGetter) GhCli {
+	return &osExecGhCli{
+		ghToken:         ghToken,
+		currentDateTime: currentDateTime,
+	}
 }
 
 type osExecGhCli struct {
-	ghToken string `display:"length"`
+	ghToken         string `display:"length"`
+	currentDateTime libtime.CurrentDateTimeGetter
+}
+
+// ghOutputMode selects which streams a gh attempt returns.
+type ghOutputMode int
+
+const (
+	// ghOutputStdout returns stdout only, leaving stderr on the exec error.
+	ghOutputStdout ghOutputMode = iota
+	// ghOutputCombined returns stdout and stderr interleaved.
+	ghOutputCombined
+)
+
+// runGh runs gh with args through the counting wrapper and retries a
+// rate-limit failure with a bounded wait (see runGhWithRateLimitRetry).
+func (g *osExecGhCli) runGh(
+	ctx context.Context,
+	workdir string,
+	mode ghOutputMode,
+	args ...string,
+) ([]byte, error) {
+	attempt := func(ctx context.Context) ([]byte, error) {
+		// #nosec G204 -- binary is hardcoded gh; args are fixed subcommands with validated operands
+		cmd := githubapimetrics.CommandContext(ctx, "gh", args...)
+		cmd.Dir = workdir
+		cmd.Env = g.cmdEnv()
+		if mode == ghOutputCombined {
+			return cmd.CombinedOutput()
+		}
+		return cmd.Output()
+	}
+	return runGhWithRateLimitRetry(ctx, attempt, ghSleepWithContext, g.now)
+}
+
+func (g *osExecGhCli) now() time.Time {
+	return g.currentDateTime.Now().Time()
 }
 
 // cmdEnv returns the env allowlist for gh subprocesses. gh needs HOME to
@@ -125,14 +181,12 @@ func (g *osExecGhCli) runPRCreate(
 	target PRTarget,
 	label string,
 ) ([]byte, error) {
-	// #nosec G204 -- binary is hardcoded gh; workdir is os.TempDir-rooted; head is the deterministic branch name
-	cmd := githubapimetrics.CommandContext(
+	return g.runGh(
 		ctx,
-		"gh",
-		prCreateArgs(base, head, title, body, target, label)...)
-	cmd.Dir = workdir
-	cmd.Env = g.cmdEnv()
-	return cmd.CombinedOutput()
+		workdir,
+		ghOutputCombined,
+		prCreateArgs(base, head, title, body, target, label)...,
+	)
 }
 
 func (g *osExecGhCli) CreatePR(
@@ -176,17 +230,16 @@ func (g *osExecGhCli) FindOpenPRByHead(
 	repo, head string,
 ) (string, error) {
 	// gh pr list --repo <repo> --head <head> --state open --json url
-	// #nosec G204 -- binary is hardcoded gh; repo comes from validated frontmatter; head is deterministic
-	cmd := githubapimetrics.CommandContext(
+	out, err := g.runGh(
 		ctx,
-		"gh", "pr", "list",
+		"",
+		ghOutputStdout,
+		"pr", "list",
 		"--repo", repo,
 		"--head", head,
 		"--state", "open",
 		"--json", "url",
 	)
-	cmd.Env = g.cmdEnv()
-	out, err := cmd.Output()
 	if err != nil {
 		glog.V(2).Infof("gh pr list (repo=%s head=%s) failed: %v", repo, head, err)
 		return "", errors.Wrapf(ctx, err, "gh pr list --head %s", head)
@@ -209,18 +262,16 @@ func (g *osExecGhCli) ViewPR(
 	prURL string,
 ) (string, bool, error) {
 	// gh pr view <url> --json state,isDraft
-	// #nosec G204 -- binary is hardcoded gh; prURL comes from the agent's own ## Result section
-	cmd := githubapimetrics.CommandContext(
+	out, err := g.runGh(
 		ctx,
-		"gh",
+		"",
+		ghOutputStdout,
 		"pr",
 		"view",
 		prURL,
 		"--json",
 		"state,isDraft",
 	)
-	cmd.Env = g.cmdEnv()
-	out, err := cmd.Output()
 	if err != nil {
 		glog.V(2).Infof("gh pr view (url=%s) failed: %v", prURL, err)
 		return "", false, errors.Wrapf(ctx, err, "gh pr view %s", prURL)
@@ -246,16 +297,15 @@ func (g *osExecGhCli) FetchFailedLogs(
 	ctx context.Context,
 	repo, episodeSHA string,
 ) (string, error) {
-	// #nosec G204 -- binary is hardcoded gh; repo + episodeSHA come from task frontmatter
-	listCmd := githubapimetrics.CommandContext(
+	listOut, err := g.runGh(
 		ctx,
-		"gh", "run", "list",
+		"",
+		ghOutputStdout,
+		"run", "list",
 		"--repo", repo,
 		"--commit", episodeSHA,
 		"--json", "databaseId,conclusion",
 	)
-	listCmd.Env = g.cmdEnv()
-	listOut, err := listCmd.Output()
 	if err != nil {
 		// gh exits non-zero when no runs match the commit — treat as "no evidence".
 		glog.V(2).Infof("gh run list (repo=%s commit=%s) failed: %v", repo, episodeSHA, err)
@@ -284,10 +334,10 @@ func (g *osExecGhCli) FetchFailedLogs(
 	if failingID == 0 {
 		return "", nil
 	}
-	// #nosec G204 -- binary is hardcoded gh; failingID comes from gh run list output; repo from validated frontmatter
-	logCmd := githubapimetrics.CommandContext(
+	logOut, err := g.runGh(
 		ctx,
-		"gh",
+		"",
+		ghOutputStdout,
 		"run",
 		"view",
 		fmt.Sprintf("%d", failingID),
@@ -295,8 +345,6 @@ func (g *osExecGhCli) FetchFailedLogs(
 		repo,
 		"--log-failed",
 	)
-	logCmd.Env = g.cmdEnv()
-	logOut, err := logCmd.Output()
 	if err != nil {
 		return "", errors.Wrapf(ctx, err, "gh run view %d --log-failed", failingID)
 	}

@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- fix: route every `gh` CLI call in `pkg/gh_cli.go` through a bounded rate-limit retry (`ghRetryMaxAttempts` 3 total attempts, `ghRetryMaxWait` 30s per wait) that follows the wait or reset time GitHub reports and logs `gh retry attempt=<n> wait=<duration>` / `gh retry succeeded attempt=<n>` at `V(0)`, so a rate-limited `gh` invocation no longer ends the agent's work item
+
 ## v0.31.0
 
 - feat: label `github_api_rate_limited_total` with the rate-limit class returned by the shared `bborbe/http` classifier (`primary`, `secondary` or `unclassified`) instead of hard-coding `unclassified`, reading and restoring the response body so the caller still reads it

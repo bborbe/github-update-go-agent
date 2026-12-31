@@ -113,7 +113,9 @@ var _ = Describe("gh exec sites", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(strings.Count(string(data), "githubapimetrics.CommandContext(")).To(Equal(want))
 		},
-		Entry("pkg/gh_cli.go", "pkg/gh_cli.go", 5),
+		// All five gh operations in pkg/gh_cli.go route through one runGh
+		// helper, which is the single CommandContext call site there.
+		Entry("pkg/gh_cli.go", "pkg/gh_cli.go", 1),
 		Entry("pkg/installation_scope.go", "pkg/installation_scope.go", 1),
 		Entry("pkg/githubauth/github_auth_setup.go", "pkg/githubauth/github_auth_setup.go", 1),
 	)

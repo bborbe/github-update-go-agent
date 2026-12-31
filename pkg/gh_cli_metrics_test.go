@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	libtime "github.com/bborbe/time"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/prometheus/client_golang/prometheus"
@@ -41,7 +42,7 @@ esac`)
 		githubapimetrics.Set(githubapimetrics.New(reg, "test-gh", "4355227", "test-cluster"))
 		DeferCleanup(func() { githubapimetrics.Set(nil) })
 
-		cli := pkg.NewOSExecGhCli("token")
+		cli := pkg.NewOSExecGhCli("token", libtime.NewCurrentDateTime())
 		url, err := cli.FindOpenPRByHead(context.Background(), "o/r", "fix/update-go-abc1234")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(url).To(Equal(""))
@@ -69,7 +70,7 @@ esac`)
 		githubapimetrics.Set(githubapimetrics.New(reg, "test-gh-fail", "4355227", "test-cluster"))
 		DeferCleanup(func() { githubapimetrics.Set(nil) })
 
-		cli := pkg.NewOSExecGhCli("token")
+		cli := pkg.NewOSExecGhCli("token", libtime.NewCurrentDateTime())
 		_, err := cli.FindOpenPRByHead(context.Background(), "o/r", "fix/update-go-abc1234")
 		Expect(err).To(HaveOccurred())
 
