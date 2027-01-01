@@ -191,7 +191,9 @@ var _ = Describe("Transport", func() {
 
 		Expect(callsValue(reg, "test-err", "test-cred", "search", "error")).To(Equal(1.0))
 		Expect(callsValue(reg, "test-err", "test-cred", "search", "success")).To(Equal(0.0))
-		Expect(rateLimitedValue(reg, "test-err", "test-cred", "search", "unclassified")).To(Equal(0.0))
+		Expect(
+			rateLimitedValue(reg, "test-err", "test-cred", "search", "unclassified"),
+		).To(Equal(0.0))
 	})
 
 	It("leaves the response body readable for the caller after classifying", func() {

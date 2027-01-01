@@ -89,7 +89,9 @@ var _ = Describe("New", func() {
 			Expect(callsValue(reg, "test-service", "4355227", bucket, "success")).To(Equal(0.0))
 			Expect(callsValue(reg, "test-service", "4355227", bucket, "error")).To(Equal(0.0))
 			for _, class := range []string{"primary", "secondary", "unclassified"} {
-				Expect(rateLimitedValue(reg, "test-service", "4355227", bucket, class)).To(Equal(0.0))
+				Expect(
+					rateLimitedValue(reg, "test-service", "4355227", bucket, class),
+				).To(Equal(0.0))
 			}
 		}
 	})
