@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.31.3
 
 - fix: point dependency-bump PRs at the from-commits changelog path on repos opted into `changelog: from-commits` — the bump commit subject (and PR title) becomes a conventional `fix: update <module> to <version>` naming the bumped modules and `CHANGELOG.md` is not edited; ai_review accepts a conventional commit subject on those repos; repos without the marker keep the deterministic `## Unreleased` writer unchanged
 
