@@ -679,6 +679,52 @@ var _ = Describe("ReviewStep", func() {
 			Expect(review.Checks.ChangelogUnreleased).To(BeFalse())
 			Expect(review.Notes).To(ContainSubstring("no conventional commit subject"))
 		})
+
+		It("rejects a new version header on the from-commits path", func() {
+			finalized := "# Changelog\n\n## v1.3.0\n\n- new\n\n## v1.2.3\n\n- old release\n"
+			ops.CloneAtRefStub = func(_ context.Context, _, _, workdir string) error {
+				if err := os.MkdirAll(workdir, 0o750); err != nil {
+					return err
+				}
+				return os.WriteFile(
+					filepath.Join(workdir, "CHANGELOG.md"),
+					[]byte(finalized),
+					0o600,
+				)
+			}
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusFailed))
+			review, err := agentlib.ExtractSection[pkg.ReviewOutput](ctx, md, "## Review")
+			Expect(err).To(BeNil())
+			Expect(review.Checks.ChangelogUnreleased).To(BeFalse())
+			Expect(review.Notes).To(ContainSubstring("v1.3.0"))
+		})
+
+		It("approves a from-commits repo that carries no CHANGELOG.md", func() {
+			ops.CloneAtRefStub = func(_ context.Context, _, _, workdir string) error {
+				return os.MkdirAll(workdir, 0o750)
+			}
+			ops.FileExistsAtRefReturns(false, nil)
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+			review, err := agentlib.ExtractSection[pkg.ReviewOutput](ctx, md, "## Review")
+			Expect(err).To(BeNil())
+			Expect(review.Checks.ChangelogUnreleased).To(BeTrue())
+			Expect(review.Approved).To(BeTrue())
+		})
+
+		It("rejects when reading the branch commit subjects fails", func() {
+			ops.CommitSubjectsReturns(nil, stderrors.New("git log boom"))
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusFailed))
+			review, err := agentlib.ExtractSection[pkg.ReviewOutput](ctx, md, "## Review")
+			Expect(err).To(BeNil())
+			Expect(review.Checks.ChangelogUnreleased).To(BeFalse())
+			Expect(review.Notes).To(ContainSubstring("read branch commit subjects failed"))
+		})
 	})
 
 	Describe("CHANGELOG finalized a new version header", func() {

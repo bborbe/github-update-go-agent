@@ -262,6 +262,12 @@ var _ = Describe("CommitSubject", func() {
 		Expect(err).To(BeNil())
 		Expect(subject).To(Equal("fix: update go module dependencies"))
 	})
+
+	It("falls back to the generic fix: subject when the workdir has no go.mod", func() {
+		subject, err := pkg.CommitSubject(ctx, workdir, baseGoMod)
+		Expect(err).To(BeNil())
+		Expect(subject).To(Equal("fix: update go module dependencies"))
+	})
 })
 
 var _ = Describe("FromCommitsChangelog", func() {
@@ -286,5 +292,17 @@ var _ = Describe("FromCommitsChangelog", func() {
 
 	It("is false when the config is absent", func() {
 		Expect(pkg.FromCommitsChangelog(ctx, nil, noHeading)).To(BeFalse())
+	})
+
+	It("is false when the config is unparseable (falls back to hand-written)", func() {
+		Expect(
+			pkg.FromCommitsChangelog(ctx, []byte("changelog: [unterminated\n"), noHeading),
+		).To(BeFalse())
+	})
+
+	It("is false on a cancelled context (falls back to the hand-written path)", func() {
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(pkg.FromCommitsChangelog(cancelled, cfg, noHeading)).To(BeFalse())
 	})
 })

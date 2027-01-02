@@ -230,12 +230,14 @@ func FromCommitsChangelog(ctx context.Context, cfgBytes, changelog []byte) bool 
 }
 
 // hasUnreleasedHeading reports whether content carries a `## Unreleased`
-// heading line.
+// heading line. On a cancelled context it reports true, so FromCommitsChangelog
+// falls back to the hand-written path (fail-closed toward the old writer)
+// rather than flipping a cancelled run onto the from-commits path.
 func hasUnreleasedHeading(ctx context.Context, content []byte) bool {
 	for _, line := range strings.Split(string(content), "\n") {
 		select {
 		case <-ctx.Done():
-			return false
+			return true
 		default:
 		}
 		if strings.HasPrefix(strings.TrimSpace(line), "## Unreleased") {

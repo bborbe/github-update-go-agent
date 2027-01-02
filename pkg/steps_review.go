@@ -353,17 +353,19 @@ func (s *reviewStep) checkChangelog(
 	checks *ReviewChecks,
 	notes *[]string,
 ) {
-	branchContent, err := os.ReadFile(
+	branchContent, readErr := os.ReadFile(
 		filepath.Join(workdir, changelogFileName),
 	) // #nosec G304 -- workdir is os.TempDir-rooted; filename is constant
-	if err != nil {
-		*notes = append(*notes, "read CHANGELOG.md failed: "+err.Error())
+	if readErr != nil && !os.IsNotExist(readErr) {
+		*notes = append(*notes, "read CHANGELOG.md failed: "+readErr.Error())
 		return
 	}
 	cfgBytes, _ := s.ops.ShowFile(
 		ctx, workdir, "origin/"+defaultBranch, maintainerConfigFileName,
 	)
 	if FromCommitsChangelog(ctx, cfgBytes, branchContent) {
+		// A from-commits repo needs no CHANGELOG.md edit — and may carry no
+		// CHANGELOG.md at all; the commit subject is the entry.
 		s.checkFromCommitsChangelog(
 			ctx,
 			workdir,
@@ -372,6 +374,10 @@ func (s *reviewStep) checkChangelog(
 			checks,
 			notes,
 		)
+		return
+	}
+	if readErr != nil {
+		*notes = append(*notes, "read CHANGELOG.md failed: "+readErr.Error())
 		return
 	}
 	if !hasUnreleasedBullet(string(branchContent)) {
