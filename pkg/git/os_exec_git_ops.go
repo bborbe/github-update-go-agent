@@ -428,10 +428,16 @@ func (g *osExecGitOps) CommitSubjects(
 	}
 	var subjects []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		select {
+		case <-ctx.Done():
+			return nil, errors.Wrap(ctx, ctx.Err(), "git log commit subjects cancelled")
+		default:
+		}
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			subjects = append(subjects, trimmed)
 		}
 	}
+	glog.V(2).Infof("git log %s..HEAD: %d commit subjects", base, len(subjects))
 	return subjects, nil
 }
 

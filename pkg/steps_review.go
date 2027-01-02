@@ -404,6 +404,12 @@ func (s *reviewStep) checkFromCommitsChangelog(
 		return
 	}
 	for _, subject := range subjects {
+		select {
+		case <-ctx.Done():
+			*notes = append(*notes, "read branch commit subjects cancelled")
+			return
+		default:
+		}
 		if conventionalEntrySubjectRegexp.MatchString(subject) {
 			checks.ChangelogUnreleased = true
 			return
@@ -439,9 +445,21 @@ func (s *reviewStep) checkNoNewVersionHeader(
 	}
 	masterHeaders := map[string]struct{}{}
 	for _, h := range versionHeaderRegexp.FindAllString(string(masterContent), -1) {
+		select {
+		case <-ctx.Done():
+			*notes = append(*notes, "CHANGELOG version header check cancelled")
+			return false
+		default:
+		}
 		masterHeaders[h] = struct{}{}
 	}
 	for _, h := range versionHeaderRegexp.FindAllString(branchContent, -1) {
+		select {
+		case <-ctx.Done():
+			*notes = append(*notes, "CHANGELOG version header check cancelled")
+			return false
+		default:
+		}
 		if _, ok := masterHeaders[h]; !ok {
 			*notes = append(*notes, "CHANGELOG introduces new version header "+h+
 				" — versioning is the release agent's job on merge")

@@ -226,13 +226,18 @@ func FromCommitsChangelog(ctx context.Context, cfgBytes, changelog []byte) bool 
 	if cfg.Changelog != changelogFromCommits {
 		return false
 	}
-	return !hasUnreleasedHeading(changelog)
+	return !hasUnreleasedHeading(ctx, changelog)
 }
 
 // hasUnreleasedHeading reports whether content carries a `## Unreleased`
 // heading line.
-func hasUnreleasedHeading(content []byte) bool {
+func hasUnreleasedHeading(ctx context.Context, content []byte) bool {
 	for _, line := range strings.Split(string(content), "\n") {
+		select {
+		case <-ctx.Done():
+			return false
+		default:
+		}
 		if strings.HasPrefix(strings.TrimSpace(line), "## Unreleased") {
 			return true
 		}
