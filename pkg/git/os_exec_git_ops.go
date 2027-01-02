@@ -403,6 +403,38 @@ func (g *osExecGitOps) RevList(ctx context.Context, workdir, base string) ([]str
 	return shas, nil
 }
 
+// CommitSubjects returns the non-merge commit subjects on HEAD that are not
+// reachable from base (git log --no-merges --format=%s <base>..HEAD).
+func (g *osExecGitOps) CommitSubjects(
+	ctx context.Context,
+	workdir, base string,
+) ([]string, error) {
+	// git -C <workdir> log --no-merges --format=%s <base>..HEAD
+	// #nosec G204 -- workdir is os.TempDir-rooted; base is the review step's origin/<default>
+	cmd := exec.CommandContext(
+		ctx, "git", "-C", workdir, "log", "--no-merges", "--format=%s", base+"..HEAD",
+	)
+	cmd.Env = g.cmdEnv()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, errors.Errorf(
+			ctx,
+			"git log %s..HEAD: %s",
+			base,
+			strings.TrimSpace(stderr.String()),
+		)
+	}
+	var subjects []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			subjects = append(subjects, trimmed)
+		}
+	}
+	return subjects, nil
+}
+
 // ShowFile returns the content of path at the given ref.
 func (g *osExecGitOps) ShowFile(
 	ctx context.Context,

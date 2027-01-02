@@ -208,3 +208,83 @@ var _ = Describe("ensureChangelog", func() {
 		})
 	})
 })
+
+var _ = Describe("CommitSubject", func() {
+	var (
+		ctx       context.Context
+		workdir   string
+		baseGoMod []byte
+	)
+
+	BeforeEach(func() {
+		ctx = context.Background()
+		var err error
+		workdir, err = os.MkdirTemp("", "commit-subject-*")
+		Expect(err).To(BeNil())
+		baseGoMod = []byte(
+			"module example.com/x\n\ngo 1.26.6\n\nrequire (\n\tgithub.com/foo/bar v1.2.0\n\tgithub.com/baz/qux v0.3.1\n)\n",
+		)
+	})
+
+	AfterEach(func() {
+		Expect(os.RemoveAll(workdir)).To(Succeed())
+	})
+
+	writeGoMod := func(content string) {
+		Expect(os.WriteFile(filepath.Join(workdir, "go.mod"), []byte(content), 0o600)).To(Succeed())
+	}
+
+	It("returns a conventional fix: subject naming the module and to-version", func() {
+		writeGoMod(
+			"module example.com/x\n\ngo 1.26.6\n\nrequire (\n\tgithub.com/foo/bar v1.3.0\n\tgithub.com/baz/qux v0.3.1\n)\n",
+		)
+		subject, err := pkg.CommitSubject(ctx, workdir, baseGoMod)
+		Expect(err).To(BeNil())
+		Expect(subject).To(Equal("fix: update github.com/foo/bar to v1.3.0"))
+	})
+
+	It("names the Go directive bump and every bumped module", func() {
+		writeGoMod(
+			"module example.com/x\n\ngo 1.26.7\n\nrequire (\n\tgithub.com/foo/bar v1.3.0\n\tgithub.com/baz/qux v0.3.1\n)\n",
+		)
+		subject, err := pkg.CommitSubject(ctx, workdir, baseGoMod)
+		Expect(err).To(BeNil())
+		Expect(
+			subject,
+		).To(Equal("fix: update Go to 1.26.7 and github.com/foo/bar to v1.3.0"))
+	})
+
+	It("falls back to the generic fix: subject when nothing moved", func() {
+		writeGoMod(
+			"module example.com/x\n\ngo 1.26.6\n\nrequire (\n\tgithub.com/foo/bar v1.2.0\n)\n",
+		)
+		subject, err := pkg.CommitSubject(ctx, workdir, baseGoMod)
+		Expect(err).To(BeNil())
+		Expect(subject).To(Equal("fix: update go module dependencies"))
+	})
+})
+
+var _ = Describe("FromCommitsChangelog", func() {
+	ctx := context.Background()
+	cfg := []byte("release:\n  autoRelease: true\nchangelog: from-commits\n")
+	noHeading := []byte("# Changelog\n\n## v0.1.0\n\n- fix: old\n")
+	withHeading := []byte("# Changelog\n\n## Unreleased\n\n- fix: pending\n\n## v0.1.0\n")
+
+	It("is true for a from-commits repo with no ## Unreleased heading", func() {
+		Expect(pkg.FromCommitsChangelog(ctx, cfg, noHeading)).To(BeTrue())
+	})
+
+	It("is false when the repo still carries a ## Unreleased heading", func() {
+		Expect(pkg.FromCommitsChangelog(ctx, cfg, withHeading)).To(BeFalse())
+	})
+
+	It("is false without the marker (hand-written default)", func() {
+		Expect(
+			pkg.FromCommitsChangelog(ctx, []byte("release:\n  autoRelease: true\n"), noHeading),
+		).To(BeFalse())
+	})
+
+	It("is false when the config is absent", func() {
+		Expect(pkg.FromCommitsChangelog(ctx, nil, noHeading)).To(BeFalse())
+	})
+})

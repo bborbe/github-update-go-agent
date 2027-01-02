@@ -628,6 +628,59 @@ var _ = Describe("ReviewStep", func() {
 		})
 	})
 
+	Describe("from-commits changelog path", func() {
+		const fromCommitsChangelog = "# Changelog\n\n## v1.2.3\n\n- old release\n"
+
+		BeforeEach(func() {
+			ops.CloneAtRefStub = func(_ context.Context, _, _, workdir string) error {
+				if err := os.MkdirAll(workdir, 0o750); err != nil {
+					return err
+				}
+				return os.WriteFile(
+					filepath.Join(workdir, "CHANGELOG.md"),
+					[]byte(fromCommitsChangelog),
+					0o600,
+				)
+			}
+			ops.ShowFileStub = func(_ context.Context, _, ref, path string) ([]byte, error) {
+				if ref != "origin/master" {
+					return nil, stderrors.New("unexpected ref " + ref)
+				}
+				switch path {
+				case ".maintainer.yaml":
+					return []byte("release:\n  autoRelease: true\nchangelog: from-commits\n"), nil
+				case "CHANGELOG.md":
+					return []byte(fromCommitsChangelog), nil
+				}
+				return nil, stderrors.New("unexpected ShowFile " + path)
+			}
+			ops.CommitSubjectsReturns([]string{"fix: update github.com/foo/bar to v1.3.0"}, nil)
+		})
+
+		It("approves on a conventional commit subject and no CHANGELOG.md edit", func() {
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+			review, err := agentlib.ExtractSection[pkg.ReviewOutput](ctx, md, "## Review")
+			Expect(err).To(BeNil())
+			Expect(review.Checks.ChangelogUnreleased).To(BeTrue())
+			Expect(review.Approved).To(BeTrue())
+			_, _, base := ops.CommitSubjectsArgsForCall(0)
+			Expect(base).To(Equal("origin/master"))
+		})
+
+		It("rejects when no branch commit subject is conventional", func() {
+			ops.CommitSubjectsReturns([]string{"update go module dependencies"}, nil)
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusFailed))
+			review, err := agentlib.ExtractSection[pkg.ReviewOutput](ctx, md, "## Review")
+			Expect(err).To(BeNil())
+			Expect(review.Checks.ChangelogUnreleased).To(BeFalse())
+			Expect(review.Notes).To(ContainSubstring("no conventional commit subject"))
+		})
+	})
+
 	Describe("CHANGELOG finalized a new version header", func() {
 		BeforeEach(func() {
 			finalized := "# Changelog\n\n## Unreleased\n\n- pending\n\n## v1.3.0\n\n- update deps\n\n## v1.2.3\n\n- old release\n"

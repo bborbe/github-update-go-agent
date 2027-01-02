@@ -31,7 +31,9 @@ import (
 // of pushing a duplicate (design § 5.3).
 const branchPrefix = "fix/update-go-"
 
-// prTitle is the fixed PR title (Stage-1 contract).
+// prTitle is the fixed PR title and commit subject on the hand-written
+// changelog path (Stage-1 contract). A from-commits target replaces it with
+// the conventional CommitSubject naming the bumped modules.
 const prTitle = "update go module dependencies"
 
 // FailDetail values for a bulk update that was deliberately not run. The
@@ -536,8 +538,13 @@ func (s *executionStep) openPRFromPushedBranch(
 	if err != nil {
 		return s.fail(ctx, md, result, git.ErrorCategoryMissingTaskIdentifier, err)
 	}
+	baseGoMod, _ := s.ops.ShowFile(ctx, workdir, "origin/"+defaultBranch, "go.mod")
+	subject, _, err := s.commitSubjectFor(ctx, workdir, defaultBranch, baseGoMod)
+	if err != nil {
+		return s.fail(ctx, md, result, git.ErrorCategoryUnknown, err)
+	}
 	prURL, err := s.gh.CreatePR(
-		ctx, workdir, defaultBranch, branch, prTitle,
+		ctx, workdir, defaultBranch, branch, subject,
 		buildPRBody(taskID, plan, &executionReport{}, nil, nil),
 		s.prTarget,
 		s.autoMergeLabel,
@@ -938,29 +945,20 @@ func (s *executionStep) commitPushAndOpenPR(
 		return s.fail(ctx, md, result, git.ErrorCategoryUnexpectedDiff, err)
 	}
 
-	// Deterministic CHANGELOG guarantee (Defects 2/3/5). The model's bullet is
-	// best-effort — and absent entirely on the salvage path — so Go guarantees
-	// the CHANGELOG is bot-review-clean before the commit: canonical preamble
-	// on fresh files, `## Unreleased` after the preamble, and a `chore:` bullet
-	// naming the actual bumps. The base go.mod for the diff comes from
-	// origin/<default>; when it cannot be read (e.g. repo has no go.mod), the
-	// writer falls back to the generic bullet.
-	if _, err := os.Stat(workdir); err == nil {
-		baseGoMod, _ := s.ops.ShowFile(
-			ctx, workdir, "origin/"+defaultBranch, "go.mod",
-		)
-		if _, err := EnsureChangelog(ctx, workdir, baseGoMod); err != nil {
-			return s.fail(ctx, md, result, git.ErrorCategoryUnknown, err)
-		}
-		// The writer may have created/modified CHANGELOG.md — re-fetch so the
-		// commit pathspec and the post-commit guard see it.
-		changed, err = s.ops.ChangedFiles(ctx, workdir)
-		if err != nil {
-			return s.fail(ctx, md, result, git.ErrorCategoryUnknown, err)
-		}
+	baseGoMod, _ := s.ops.ShowFile(ctx, workdir, "origin/"+defaultBranch, "go.mod")
+	subject, fromCommits, err := s.commitSubjectFor(ctx, workdir, defaultBranch, baseGoMod)
+	if err != nil {
+		return s.fail(ctx, md, result, git.ErrorCategoryUnknown, err)
 	}
 
-	if _, err := s.ops.Commit(ctx, workdir, prTitle, changed...); err != nil {
+	changed, err = s.ensureHandWrittenChangelog(
+		ctx, workdir, baseGoMod, fromCommits, changed,
+	)
+	if err != nil {
+		return s.fail(ctx, md, result, git.ErrorCategoryUnknown, err)
+	}
+
+	if _, err := s.ops.Commit(ctx, workdir, subject, changed...); err != nil {
 		return s.fail(ctx, md, result, git.ClassifyError(err), err)
 	}
 
@@ -987,7 +985,7 @@ func (s *executionStep) commitPushAndOpenPR(
 		return s.fail(ctx, md, result, git.ErrorCategoryMissingTaskIdentifier, err)
 	}
 	prURL, err := s.gh.CreatePR(
-		ctx, workdir, defaultBranch, branch, prTitle,
+		ctx, workdir, defaultBranch, branch, subject,
 		buildPRBody(taskID, plan, report, vulnsFixed, removedIgnores),
 		s.prTarget,
 		s.autoMergeLabel,
@@ -1011,6 +1009,60 @@ func (s *executionStep) commitPushAndOpenPR(
 		Status:    agentlib.AgentStatusDone,
 		NextPhase: domain.TaskPhaseAIReview.String(),
 	}, nil
+}
+
+// ensureHandWrittenChangelog runs the deterministic CHANGELOG writer on the
+// hand-written path (Defects 2/3/5) and re-fetches the changed set so the
+// commit pathspec and the post-commit guard see any CHANGELOG.md the writer
+// created or modified: canonical preamble on fresh files, the unreleased
+// section after the preamble, and a `chore:` bullet naming the actual bumps. A
+// from-commits target skips the writer — its entry is the conventional commit
+// subject and the PR touches no CHANGELOG.md.
+func (s *executionStep) ensureHandWrittenChangelog(
+	ctx context.Context,
+	workdir string,
+	baseGoMod []byte,
+	fromCommits bool,
+	changed []string,
+) ([]string, error) {
+	if fromCommits {
+		return changed, nil
+	}
+	if _, err := os.Stat(workdir); err != nil {
+		return changed, nil
+	}
+	if _, err := EnsureChangelog(ctx, workdir, baseGoMod); err != nil {
+		return nil, err
+	}
+	return s.ops.ChangedFiles(ctx, workdir)
+}
+
+// commitSubjectFor returns the commit subject (also the PR title) for the
+// bump commit and whether the target repo is on the from-commits changelog
+// path. On a from-commits target (`.maintainer.yaml` declares
+// `changelog: from-commits` and CHANGELOG.md carries no unreleased heading —
+// the same gate github-releaser-agent applies) it is a conventional subject
+// naming the modules actually bumped, and the CHANGELOG.md writer is skipped;
+// on every other target it stays prTitle and EnsureChangelog runs.
+func (s *executionStep) commitSubjectFor(
+	ctx context.Context,
+	workdir, defaultBranch string,
+	baseGoMod []byte,
+) (subject string, fromCommits bool, err error) {
+	cfgBytes, _ := s.ops.ShowFile(
+		ctx, workdir, "origin/"+defaultBranch, maintainerConfigFileName,
+	)
+	changelog, _ := os.ReadFile(
+		filepath.Join(workdir, changelogFileName),
+	) // #nosec G304 -- workdir is os.TempDir-rooted; filename is a constant
+	if !FromCommitsChangelog(ctx, cfgBytes, changelog) {
+		return prTitle, false, nil
+	}
+	subj, err := CommitSubject(ctx, workdir, baseGoMod)
+	if err != nil {
+		return "", false, errors.Wrap(ctx, err, "build from-commits commit subject")
+	}
+	return subj, true, nil
 }
 
 // noEffectiveChange writes ## Result(outcome=no_update_needed) and routes to
@@ -1300,7 +1352,9 @@ func buildPRBody(
 		fmt.Fprintf(&b, "- notes: %s\n", report.Notes)
 	}
 	b.WriteString(
-		"\nCHANGELOG entry stays under `## Unreleased` — the release agent versions and tags on merge.\n",
+		"\nThe changelog entry is the conventional commit subject on a from-commits " +
+			"target (`changelog: from-commits`) and the hand-written bullet elsewhere — " +
+			"the release agent versions and tags on merge.\n",
 	)
 	// Unconditional: the caller passes an id that resolveTaskIdentifier already
 	// validated, so there is no empty case to guard. A silent `if taskID != ""`

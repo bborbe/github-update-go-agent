@@ -15,7 +15,24 @@ import (
 	"github.com/bborbe/errors"
 	"github.com/golang/glog"
 	"golang.org/x/mod/modfile"
+
+	"github.com/bborbe/github-update-go-agent/pkg/maintainerconfig"
 )
+
+// maintainerConfigFileName is the repo-level config that carries the
+// `changelog:` source marker.
+const maintainerConfigFileName = ".maintainer.yaml"
+
+// changelogFromCommits is the .maintainer.yaml `changelog:` value that selects
+// the commit-subject changelog path. Mirrors github-releaser-agent's
+// changelogFromCommits constant (pkg/steps_planning.go) so the agent and the
+// releaser agree on which path a repo is on.
+const changelogFromCommits = "from-commits"
+
+// defaultFromCommitsSubject is the conventional commit subject used when the
+// go.mod diff names no bumped module (no go.mod in the workdir, no base
+// snapshot, or no version moved).
+const defaultFromCommitsSubject = "fix: update go module dependencies"
 
 // canonicalChangelogPreamble is the frozen header block the bot-review rule
 // `changelog/preamble-frozen` requires at the top of every CHANGELOG.md: the
@@ -186,6 +203,61 @@ func hasPrefixedBullet(ctx context.Context, section string) bool {
 	return false
 }
 
+// FromCommitsChangelog reports whether the target repo is on the
+// from-commits changelog path: `.maintainer.yaml` declares
+// `changelog: from-commits` AND CHANGELOG.md carries no `## Unreleased`
+// heading. The gate mirrors github-releaser-agent's selection
+// (pkg/steps_planning.go) so the agent and the releaser agree on which path a
+// repo is on: a marker with an existing Unreleased heading stays on the
+// hand-written path. Absent or unparseable config bytes read as the
+// hand-written path (the pre-marker default).
+func FromCommitsChangelog(ctx context.Context, cfgBytes, changelog []byte) bool {
+	if len(cfgBytes) == 0 {
+		return false
+	}
+	cfg, err := maintainerconfig.Parse(ctx, cfgBytes)
+	if err != nil {
+		glog.Warningf(
+			"changelog: parse %s failed (treating repo as hand-written path): %v",
+			maintainerConfigFileName, err,
+		)
+		return false
+	}
+	if cfg.Changelog != changelogFromCommits {
+		return false
+	}
+	return !hasUnreleasedHeading(changelog)
+}
+
+// hasUnreleasedHeading reports whether content carries a `## Unreleased`
+// heading line.
+func hasUnreleasedHeading(content []byte) bool {
+	for _, line := range strings.Split(string(content), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "## Unreleased") {
+			return true
+		}
+	}
+	return false
+}
+
+// CommitSubject returns the conventional commit subject (also the PR title)
+// for a dependency-bump PR on the from-commits changelog path: `fix: update`
+// followed by the Go directive bump (if any) and every direct requirement
+// whose version moved between the base go.mod and the workdir go.mod, e.g.
+// `fix: update github.com/foo/bar to v1.3.0`. `fix:` is an admitted entry type
+// for the commit-subject filter (feat|fix|perf|revert); `chore:` is not, so a
+// chore subject would silently ship no changelog entry.
+func CommitSubject(ctx context.Context, workdir string, baseGoMod []byte) (string, error) {
+	parts, err := goModDiffParts(ctx, baseGoMod, workdir)
+	if err != nil {
+		return "", err
+	}
+	if len(parts) == 0 {
+		return defaultFromCommitsSubject, nil
+	}
+	return "fix: update " + strings.Join(parts, " and "), nil
+}
+
 // changelogBulletFromGoModDiff derives the `chore:` bullet from the real
 // go.mod change: the go directive bump (if any) plus every direct requirement
 // whose version moved between the base (origin/<default>) and the workdir.
@@ -197,27 +269,47 @@ func changelogBulletFromGoModDiff(
 	baseGoMod []byte,
 	workdir string,
 ) (string, error) {
+	parts, err := goModDiffParts(ctx, baseGoMod, workdir)
+	if err != nil {
+		return "", err
+	}
+	if len(parts) == 0 {
+		return "- chore: update go module dependencies", nil
+	}
+	return "- chore: update " + strings.Join(parts, " and "), nil
+}
+
+// goModDiffParts returns the change descriptions ("Go to 1.26.7",
+// "github.com/foo/bar to v1.3.0") for every go directive and direct
+// requirement whose version moved between the base go.mod
+// (origin/<default>) and the workdir go.mod. Empty when nothing moved, when
+// the workdir has no go.mod, or when there is no base snapshot.
+func goModDiffParts(
+	ctx context.Context,
+	baseGoMod []byte,
+	workdir string,
+) ([]string, error) {
 	work, err := os.ReadFile(
 		filepath.Join(workdir, "go.mod"),
 	) // #nosec G304 -- workdir is os.TempDir-rooted (setupWorkdir); filename is a constant
 	if err != nil {
 		// No go.mod in the workdir — the update changed something else; emit
-		// the generic dependency bullet rather than failing the run.
-		glog.V(2).Infof("changelog: no go.mod in workdir (%v) — generic bullet", err)
-		return "- chore: update go module dependencies", nil
+		// the generic dependency entry rather than failing the run.
+		glog.V(2).Infof("changelog: no go.mod in workdir (%v) — generic entry", err)
+		return nil, nil
 	}
 	wf, err := modfile.Parse("go.mod", work, nil)
 	if err != nil {
-		return "", errors.Wrap(ctx, err, "parse workdir go.mod")
+		return nil, errors.Wrap(ctx, err, "parse workdir go.mod")
 	}
 
 	if len(baseGoMod) == 0 {
-		// No base snapshot — fall back to the scope-neutral generic bullet.
-		return "- chore: update go module dependencies", nil
+		// No base snapshot — fall back to the scope-neutral generic entry.
+		return nil, nil
 	}
 	bf, err := modfile.Parse("go.mod", baseGoMod, nil)
 	if err != nil {
-		return "", errors.Wrap(ctx, err, "parse base go.mod")
+		return nil, errors.Wrap(ctx, err, "parse base go.mod")
 	}
 
 	var parts []string
@@ -226,15 +318,12 @@ func changelogBulletFromGoModDiff(
 	}
 	bumped, err := diffRequireVersions(ctx, bf, wf)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(bumped) > 0 {
 		parts = append(parts, strings.Join(bumped, ", "))
 	}
-	if len(parts) == 0 {
-		return "- chore: update go module dependencies", nil
-	}
-	return "- chore: update " + strings.Join(parts, " and "), nil
+	return parts, nil
 }
 
 // diffRequireVersions returns the "path to version" strings for every direct

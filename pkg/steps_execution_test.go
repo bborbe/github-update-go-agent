@@ -376,6 +376,73 @@ var _ = Describe("ExecutionStep", func() {
 		})
 	})
 
+	Describe("from-commits changelog path", func() {
+		var changelogAtCommit string
+
+		BeforeEach(func() {
+			changelogAtCommit = ""
+			ops.CloneAtRefStub = func(_ context.Context, _, _, dir string) error {
+				if err := os.MkdirAll(dir, 0o750); err != nil {
+					return err
+				}
+				if err := os.WriteFile(
+					filepath.Join(dir, "go.mod"),
+					[]byte("module example.com/x\n\ngo 1.26.6\n\nrequire github.com/foo/bar v1.3.0\n"),
+					0o600,
+				); err != nil {
+					return err
+				}
+				return os.WriteFile(
+					filepath.Join(dir, "CHANGELOG.md"),
+					[]byte("# Changelog\n\n## v0.1.0\n\n- fix: old\n"),
+					0o600,
+				)
+			}
+			ops.ShowFileCalls(func(_ context.Context, _, ref, path string) ([]byte, error) {
+				if ref != "origin/master" {
+					return nil, stderrors.New("unexpected ref " + ref)
+				}
+				switch path {
+				case ".maintainer.yaml":
+					return []byte("release:\n  autoRelease: true\nchangelog: from-commits\n"), nil
+				case "go.mod":
+					return []byte(
+						"module example.com/x\n\ngo 1.26.6\n\nrequire github.com/foo/bar v1.2.0\n",
+					), nil
+				}
+				return nil, stderrors.New("unexpected ShowFile " + path)
+			})
+			ops.CommitCalls(
+				func(_ context.Context, dir, _ string, _ ...string) (string, error) {
+					b, _ := os.ReadFile(filepath.Join(dir, "CHANGELOG.md"))
+					changelogAtCommit = string(b)
+					return "abc1234", nil
+				},
+			)
+			ops.ChangedFilesReturns([]string{"go.mod", "go.sum"}, nil)
+			ops.CommittedFilesReturns([]string{"go.mod", "go.sum"}, nil)
+		})
+
+		It(
+			"commits a conventional subject naming the module and to-version and leaves CHANGELOG.md untouched",
+			func() {
+				result, err := step.Run(ctx, md)
+				Expect(err).To(BeNil())
+				Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+				Expect(ops.CommitCallCount()).To(Equal(1))
+				_, _, message, paths := ops.CommitArgsForCall(0)
+				Expect(message).To(Equal("fix: update github.com/foo/bar to v1.3.0"))
+				Expect(paths).To(Equal([]string{"go.mod", "go.sum"}))
+				_, _, _, _, title, _, _, _ := gh.CreatePRArgsForCall(0)
+				Expect(title).To(Equal("fix: update github.com/foo/bar to v1.3.0"))
+				Expect(changelogAtCommit).To(Equal("# Changelog\n\n## v0.1.0\n\n- fix: old\n"))
+				// The CHANGELOG writer did not run, so the post-write re-fetch
+				// of the changed set never happened.
+				Expect(ops.ChangedFilesCallCount()).To(Equal(1))
+			},
+		)
+	})
+
 	Describe("non-master default branch", func() {
 		BeforeEach(func() {
 			ops.ResolveDefaultBranchReturns(
