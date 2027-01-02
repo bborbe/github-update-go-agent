@@ -403,6 +403,121 @@ func (g *osExecGitOps) RevList(ctx context.Context, workdir, base string) ([]str
 	return shas, nil
 }
 
+// CommitSubjects returns the non-merge commit subjects of the PR's branch: the
+// commits on HEAD that are not reachable from base (git log --no-merges
+// --format=%s <base>..HEAD). When the branch is already MERGED, its commits
+// are reachable from base through the merge commit, so that range is empty;
+// the PR's commits are then the second-parent side of the merge that brought
+// HEAD into base (<merge>^1..<merge>^2).
+func (g *osExecGitOps) CommitSubjects(
+	ctx context.Context,
+	workdir, base string,
+) ([]string, error) {
+	subjects, err := g.logSubjects(ctx, workdir, base+"..HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if len(subjects) > 0 {
+		return subjects, nil
+	}
+	merge, err := g.mergeCommitFor(ctx, workdir, base)
+	if err != nil {
+		return nil, err
+	}
+	if merge == "" {
+		return subjects, nil
+	}
+	subjects, err = g.logSubjects(ctx, workdir, merge+"^1.."+merge+"^2")
+	if err != nil {
+		return nil, err
+	}
+	glog.V(2).Infof(
+		"git log %s^1..%s^2 (merged branch): %d commit subjects",
+		merge, merge, len(subjects),
+	)
+	return subjects, nil
+}
+
+// logSubjects runs git log --no-merges --format=%s <rangeSpec> and returns the
+// non-empty subject lines.
+func (g *osExecGitOps) logSubjects(
+	ctx context.Context,
+	workdir, rangeSpec string,
+) ([]string, error) {
+	// git -C <workdir> log --no-merges --format=%s <rangeSpec>
+	// #nosec G204 -- workdir is os.TempDir-rooted; rangeSpec is built from origin/<default> or a resolved merge SHA
+	cmd := exec.CommandContext(
+		ctx, "git", "-C", workdir, "log", "--no-merges", "--format=%s", rangeSpec,
+	)
+	cmd.Env = g.cmdEnv()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, errors.Errorf(
+			ctx,
+			"git log %s: %s",
+			rangeSpec,
+			strings.TrimSpace(stderr.String()),
+		)
+	}
+	var subjects []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		select {
+		case <-ctx.Done():
+			return nil, errors.Wrap(ctx, ctx.Err(), "git log commit subjects cancelled")
+		default:
+		}
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			subjects = append(subjects, trimmed)
+		}
+	}
+	glog.V(2).Infof("git log %s: %d commit subjects", rangeSpec, len(subjects))
+	return subjects, nil
+}
+
+// mergeCommitFor returns the merge commit on base that brought HEAD into base
+// (git log --merges --ancestry-path --format=%H HEAD..base, oldest match), or
+// "" when HEAD is not merged into base.
+func (g *osExecGitOps) mergeCommitFor(
+	ctx context.Context,
+	workdir, base string,
+) (string, error) {
+	// git -C <workdir> log --merges --ancestry-path --format=%H HEAD..base
+	// #nosec G204 -- workdir is os.TempDir-rooted; base is the review step's origin/<default>
+	cmd := exec.CommandContext(
+		ctx, "git", "-C", workdir, "log", "--merges", "--ancestry-path", "--format=%H",
+		"HEAD.."+base,
+	)
+	cmd.Env = g.cmdEnv()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", errors.Errorf(
+			ctx,
+			"git log --merges HEAD..%s: %s",
+			base,
+			strings.TrimSpace(stderr.String()),
+		)
+	}
+	var merges []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		select {
+		case <-ctx.Done():
+			return "", errors.Wrap(ctx, ctx.Err(), "git log merge lookup cancelled")
+		default:
+		}
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			merges = append(merges, trimmed)
+		}
+	}
+	if len(merges) == 0 {
+		return "", nil
+	}
+	return merges[len(merges)-1], nil
+}
+
 // ShowFile returns the content of path at the given ref.
 func (g *osExecGitOps) ShowFile(
 	ctx context.Context,

@@ -19,7 +19,9 @@ packages you edited passing their tests.
 - Never suppress a vulnerability: do not write `.trivyignore`,
   `.osv-scanner.toml`, or VULNCHECK_IGNORE entries. Unfixable findings were
   already parked at planning.
-- CHANGELOG: add your bullet under the existing `## Unreleased` heading —
+- CHANGELOG: never edit `CHANGELOG.md` — the surrounding Go step owns the
+  changelog (a conventional commit subject on a from-commits repo, or a
+  deterministic `## Unreleased` bullet on the hand-written path).
   NEVER create or finalize a `## vX.Y.Z` version header and never touch
   released sections. The github-releaser agent versions + tags on merge.
 
@@ -65,16 +67,17 @@ Execute in order, repairing as you go:
    module at a Go version) fails and leaves the gate red.
 5. **Vendor**: if the repo has a vendor/ directory or the Makefile runs
    vendored builds, run `go -C <workdir> mod vendor`.
-6. **CHANGELOG bullet — DETERMINISTIC, do NOT write it yourself.** The
-   surrounding Go step owns the CHANGELOG: after you finish, it guarantees a
-   `## Unreleased` bullet naming the modules actually bumped (derived from the
-   real go.mod diff) and the canonical preamble on fresh files. Your job is to
-   make the changes the bullet describes — never to hand-write the entry. If
-   you edit `CHANGELOG.md` at all, keep any existing bullet you find intact;
-   a bare `- chore: update dependencies` you add yourself is an anti-pattern
-   (too vague to parse) and will be superseded by the deterministic bullet
-   anyway. Do not create `## vX.Y.Z` headers or touch released sections — the
-   github-releaser agent versions + tags on merge.
+6. **CHANGELOG — owned by the surrounding Go step, do NOT edit `CHANGELOG.md`.**
+   The Go step derives the entry from the real go.mod diff: on a repo opted
+   into `changelog: from-commits` (no `## Unreleased` heading) it writes the
+   bump as a conventional commit subject naming the bumped modules and leaves
+   `CHANGELOG.md` untouched; on every other repo it guarantees a `## Unreleased`
+   bullet naming the modules actually bumped and the canonical preamble on
+   fresh files. Your job is to make the changes the entry describes — never to
+   hand-write the entry; a bare `- chore: update dependencies` you add
+   yourself is an anti-pattern (too vague to parse). Do not create
+   `## vX.Y.Z` headers or touch released sections — the github-releaser agent
+   versions + tags on merge.
 7. **Build + targeted test**: run `go -C <workdir> build ./...`, then run
    `go -C <workdir> test` on the packages whose directories you edited, and
    repair until both exit 0. A change confined to go.mod/go.sum needs only

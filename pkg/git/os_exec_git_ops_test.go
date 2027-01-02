@@ -271,6 +271,46 @@ var _ = Describe("osExecGitOps boundary contracts", func() {
 		Expect(shas[0]).To(HavePrefix(newSHA))
 	})
 
+	It("CommitSubjects returns the branch's non-merge commit subjects", func() {
+		dest := filepath.Join(tmp, "cloned-subjects")
+		Expect(ops.CloneAtRef(ctx, source, "master", dest)).To(Succeed())
+		base := gitRun(dest, "rev-parse", "HEAD")
+		Expect(ops.SwitchNewBranch(ctx, dest, "fix/update-go-fffffff")).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(dest, "MARKER.txt"), []byte("four\n"), 0o600)).
+			To(Succeed())
+		_, err := ops.Commit(
+			ctx, dest, "fix: update github.com/foo/bar to v1.3.0", "MARKER.txt",
+		)
+		Expect(err).NotTo(HaveOccurred())
+
+		subjects, err := ops.CommitSubjects(ctx, dest, base)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(subjects).To(Equal([]string{"fix: update github.com/foo/bar to v1.3.0"}))
+	})
+
+	It("CommitSubjects falls back to the merge range for an already-merged branch", func() {
+		dest := filepath.Join(tmp, "cloned-subjects-merged")
+		Expect(ops.CloneAtRef(ctx, source, "master", dest)).To(Succeed())
+		Expect(ops.SwitchNewBranch(ctx, dest, "fix/update-go-fffffff")).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(dest, "MARKER.txt"), []byte("five\n"), 0o600)).
+			To(Succeed())
+		_, err := ops.Commit(
+			ctx, dest, "fix: update github.com/foo/bar to v1.3.0", "MARKER.txt",
+		)
+		Expect(err).NotTo(HaveOccurred())
+		gitRun(dest, "checkout", "master")
+		gitRun(
+			dest, "merge", "--no-ff", "-m", "Merge branch 'fix/update-go-fffffff'",
+			"fix/update-go-fffffff",
+		)
+		merged := gitRun(dest, "rev-parse", "HEAD")
+		gitRun(dest, "checkout", "fix/update-go-fffffff")
+
+		subjects, err := ops.CommitSubjects(ctx, dest, merged)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(subjects).To(Equal([]string{"fix: update github.com/foo/bar to v1.3.0"}))
+	})
+
 	It("ShowFile reads a file at a ref without touching the worktree", func() {
 		dest := filepath.Join(tmp, "cloned-show")
 		Expect(ops.CloneAtRef(ctx, source, "master", dest)).To(Succeed())

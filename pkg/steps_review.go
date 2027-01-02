@@ -27,6 +27,14 @@ const changelogFileName = "CHANGELOG.md"
 // versionHeaderRegexp matches released version headers (## v1.2.3 / ## 1.2.3).
 var versionHeaderRegexp = regexp.MustCompile(`(?m)^## v?\d+\.\d+\.\d+`)
 
+// conventionalEntrySubjectRegexp matches the commit-subject changelog filter
+// (`feat|fix|perf|revert`, optional scope and breaking mark, colon + space).
+// On a from-commits target the commit subject is the changelog entry, so a
+// branch whose subjects all fall outside the filter ships no entry.
+var conventionalEntrySubjectRegexp = regexp.MustCompile(
+	`^(feat|fix|perf|revert)(\([^)]*\))?!?:\s+`,
+)
+
 // reviewStep implements agentlib.Step for the ai_review phase — a PURE-GO
 // verifier (design D1): every check is derived from independent re-execution
 // on a fresh worktree, never copied from ## Result, and a non-LLM verifier
@@ -332,58 +340,145 @@ func (s *reviewStep) checkAdvisories(
 	}
 }
 
-// checkChangelog verifies CHANGELOG.md on the branch carries at least one
-// bullet under ## Unreleased and introduces NO new version header compared
-// to origin/<default> (the release agent finalizes versions on merge — a new
-// header here means the update finalized a version, which is forbidden).
+// checkChangelog verifies the branch's changelog evidence and introduces NO
+// new version header compared to origin/<default> (the release agent finalizes
+// versions on merge — a new header here means the update finalized a version,
+// which is forbidden). On a from-commits target (`changelog: from-commits` in
+// .maintainer.yaml and no `## Unreleased` heading) the entry is the
+// conventional commit subject, so the branch must carry one; on every other
+// target CHANGELOG.md must carry at least one bullet under ## Unreleased.
 func (s *reviewStep) checkChangelog(
 	ctx context.Context,
 	workdir, defaultBranch string,
 	checks *ReviewChecks,
 	notes *[]string,
 ) {
-	branchContent, err := os.ReadFile(
+	branchContent, readErr := os.ReadFile(
 		filepath.Join(workdir, changelogFileName),
 	) // #nosec G304 -- workdir is os.TempDir-rooted; filename is constant
-	if err != nil {
-		*notes = append(*notes, "read CHANGELOG.md failed: "+err.Error())
+	if readErr != nil && !os.IsNotExist(readErr) {
+		*notes = append(*notes, "read CHANGELOG.md failed: "+readErr.Error())
+		return
+	}
+	cfgBytes, cfgErr := s.ops.ShowFile(
+		ctx, workdir, "origin/"+defaultBranch, maintainerConfigFileName,
+	)
+	if cfgErr != nil {
+		glog.V(2).Infof(
+			"ai_review: read %s failed (hand-written changelog path): %v",
+			maintainerConfigFileName, cfgErr,
+		)
+	}
+	if FromCommitsChangelog(ctx, cfgBytes, branchContent) {
+		// A from-commits repo needs no CHANGELOG.md edit — and may carry no
+		// CHANGELOG.md at all; the commit subject is the entry.
+		s.checkFromCommitsChangelog(
+			ctx,
+			workdir,
+			defaultBranch,
+			string(branchContent),
+			checks,
+			notes,
+		)
+		return
+	}
+	if readErr != nil {
+		*notes = append(*notes, "read CHANGELOG.md failed: "+readErr.Error())
 		return
 	}
 	if !hasUnreleasedBullet(string(branchContent)) {
 		*notes = append(*notes, "CHANGELOG has no bullet under ## Unreleased")
 		return
 	}
+	if !s.checkNoNewVersionHeader(ctx, workdir, defaultBranch, string(branchContent), notes) {
+		return
+	}
+	checks.ChangelogUnreleased = true
+}
+
+// checkFromCommitsChangelog verifies the from-commits changelog evidence: no
+// new version header vs origin/<default> AND at least one conventional commit
+// subject on the branch — the commit subject is the changelog entry on this
+// path, so a branch of non-conventional subjects ships no entry.
+func (s *reviewStep) checkFromCommitsChangelog(
+	ctx context.Context,
+	workdir, defaultBranch, branchContent string,
+	checks *ReviewChecks,
+	notes *[]string,
+) {
+	if !s.checkNoNewVersionHeader(ctx, workdir, defaultBranch, branchContent, notes) {
+		return
+	}
+	subjects, err := s.ops.CommitSubjects(ctx, workdir, "origin/"+defaultBranch)
+	if err != nil {
+		*notes = append(*notes, "read branch commit subjects failed: "+
+			git.RedactToken(err.Error()))
+		return
+	}
+	for _, subject := range subjects {
+		select {
+		case <-ctx.Done():
+			*notes = append(*notes, "read branch commit subjects cancelled")
+			return
+		default:
+		}
+		if conventionalEntrySubjectRegexp.MatchString(subject) {
+			checks.ChangelogUnreleased = true
+			return
+		}
+	}
+	*notes = append(*notes, "no conventional commit subject on the branch "+
+		"(from-commits changelog entry: feat|fix|perf|revert)")
+}
+
+// checkNoNewVersionHeader compares the branch CHANGELOG.md version headers
+// against origin/<default> and returns false with a note when the branch
+// introduces a header the base does not carry. A repo with no base CHANGELOG.md
+// has an empty base header set (every branch header is legitimate) — do not
+// fail the review for a file the writer creates by design.
+func (s *reviewStep) checkNoNewVersionHeader(
+	ctx context.Context,
+	workdir, defaultBranch, branchContent string,
+	notes *[]string,
+) bool {
 	baseRef := "origin/" + defaultBranch
 	exists, err := s.ops.FileExistsAtRef(ctx, workdir, baseRef, changelogFileName)
 	if err != nil {
 		*notes = append(*notes, "read base CHANGELOG failed: "+err.Error())
-		return
+		return false
 	}
 	if !exists {
-		// A repo with no base CHANGELOG.md (e.g. a main-default repo the
-		// writer creates one for) has an empty base header set; every branch
-		// header is legitimate. Do not fail the review for a file this agent
-		// creates by design.
-		checks.ChangelogUnreleased = true
-		return
+		return true
 	}
 	masterContent, err := s.ops.ShowFile(ctx, workdir, baseRef, changelogFileName)
 	if err != nil {
 		*notes = append(*notes, "read base CHANGELOG failed: "+err.Error())
-		return
+		return false
 	}
 	masterHeaders := map[string]struct{}{}
 	for _, h := range versionHeaderRegexp.FindAllString(string(masterContent), -1) {
+		select {
+		case <-ctx.Done():
+			*notes = append(*notes, "CHANGELOG version header check cancelled")
+			return false
+		default:
+		}
 		masterHeaders[h] = struct{}{}
 	}
-	for _, h := range versionHeaderRegexp.FindAllString(string(branchContent), -1) {
+	for _, h := range versionHeaderRegexp.FindAllString(branchContent, -1) {
+		select {
+		case <-ctx.Done():
+			*notes = append(*notes, "CHANGELOG version header check cancelled")
+			return false
+		default:
+		}
 		if _, ok := masterHeaders[h]; !ok {
 			*notes = append(*notes, "CHANGELOG introduces new version header "+h+
 				" — versioning is the release agent's job on merge")
-			return
+			return false
 		}
 	}
-	checks.ChangelogUnreleased = true
+	return true
 }
 
 // checkNoNewTag verifies the remote holds no tag pointing at any commit the

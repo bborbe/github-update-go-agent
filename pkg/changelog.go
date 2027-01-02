@@ -6,6 +6,7 @@ package pkg
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,7 +16,24 @@ import (
 	"github.com/bborbe/errors"
 	"github.com/golang/glog"
 	"golang.org/x/mod/modfile"
+
+	"github.com/bborbe/github-update-go-agent/pkg/maintainerconfig"
 )
+
+// maintainerConfigFileName is the repo-level config that carries the
+// `changelog:` source marker.
+const maintainerConfigFileName = ".maintainer.yaml"
+
+// changelogFromCommits is the .maintainer.yaml `changelog:` value that selects
+// the commit-subject changelog path. Mirrors github-releaser-agent's
+// changelogFromCommits constant (pkg/steps_planning.go) so the agent and the
+// releaser agree on which path a repo is on.
+const changelogFromCommits = "from-commits"
+
+// defaultFromCommitsSubject is the conventional commit subject used when the
+// go.mod diff names no bumped module (no go.mod in the workdir, no base
+// snapshot, or no version moved).
+const defaultFromCommitsSubject = "fix: update go module dependencies"
 
 // canonicalChangelogPreamble is the frozen header block the bot-review rule
 // `changelog/preamble-frozen` requires at the top of every CHANGELOG.md: the
@@ -186,6 +204,116 @@ func hasPrefixedBullet(ctx context.Context, section string) bool {
 	return false
 }
 
+// FromCommitsChangelog reports whether the target repo is on the
+// from-commits changelog path: `.maintainer.yaml` declares
+// `changelog: from-commits` AND CHANGELOG.md carries no `## Unreleased`
+// heading. The gate mirrors github-releaser-agent's selection
+// (pkg/steps_planning.go) so the agent and the releaser agree on which path a
+// repo is on: a marker with an existing Unreleased heading stays on the
+// hand-written path. Absent or unparseable config bytes read as the
+// hand-written path (the pre-marker default).
+func FromCommitsChangelog(ctx context.Context, cfgBytes, changelog []byte) bool {
+	if len(cfgBytes) == 0 {
+		return false
+	}
+	cfg, err := maintainerconfig.Parse(ctx, cfgBytes)
+	if err != nil {
+		glog.Warningf(
+			"changelog: parse %s failed (treating repo as hand-written path): %v",
+			maintainerConfigFileName, err,
+		)
+		return false
+	}
+	if cfg.Changelog != changelogFromCommits {
+		return false
+	}
+	return !hasUnreleasedHeading(ctx, changelog)
+}
+
+// hasUnreleasedHeading reports whether content carries a `## Unreleased`
+// heading line. On a cancelled context it reports true, so FromCommitsChangelog
+// falls back to the hand-written path (fail-closed toward the old writer)
+// rather than flipping a cancelled run onto the from-commits path.
+func hasUnreleasedHeading(ctx context.Context, content []byte) bool {
+	for _, line := range strings.Split(string(content), "\n") {
+		select {
+		case <-ctx.Done():
+			return true
+		default:
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "## Unreleased") {
+			return true
+		}
+	}
+	return false
+}
+
+// maxCommitSubjectLen bounds the conventional commit subject, which is also
+// the GitHub PR title (hard limit 256 characters) and is rendered by the
+// releaser with the subject text capped at 200 runes. A multi-module sweep is
+// truncated at an item boundary and the dropped items are counted.
+const maxCommitSubjectLen = 200
+
+// commitSubjectPrefix is the conventional prefix of the bump subject. `fix:`
+// is an admitted entry type for the commit-subject filter
+// (feat|fix|perf|revert); `chore:` is not, so a chore subject would silently
+// ship no changelog entry.
+const commitSubjectPrefix = "fix: update "
+
+// CommitSubject returns the conventional commit subject (also the PR title)
+// for a dependency-bump PR on the from-commits changelog path: `fix: update`
+// followed by the Go directive bump (if any) and every direct requirement
+// whose version moved between the base go.mod and the workdir go.mod, e.g.
+// `fix: update github.com/foo/bar to v1.3.0`. The subject is capped at
+// maxCommitSubjectLen at an item boundary so it stays a valid GitHub PR title
+// and is never truncated mid-module by the releaser.
+func CommitSubject(ctx context.Context, workdir string, baseGoMod []byte) (string, error) {
+	goBump, bumped, err := goModDiff(ctx, baseGoMod, workdir)
+	if err != nil {
+		return "", err
+	}
+	items := make([]string, 0, len(bumped)+1)
+	if goBump != "" {
+		items = append(items, goBump)
+	}
+	items = append(items, bumped...)
+	if len(items) == 0 {
+		return defaultFromCommitsSubject, nil
+	}
+	return boundedCommitSubject(items), nil
+}
+
+// boundedCommitSubject joins the change items into a `fix: update ...` subject
+// capped at maxCommitSubjectLen: items are added whole while they fit, and the
+// dropped remainder is counted (`(+N more)`). Falls back to the generic subject
+// when not even one item fits.
+func boundedCommitSubject(items []string) string {
+	subject := commitSubjectPrefix
+	kept := 0
+	for _, item := range items {
+		candidate := subject
+		if kept > 0 {
+			candidate += ", "
+		}
+		candidate += item
+		if len(candidate) > maxCommitSubjectLen {
+			break
+		}
+		subject = candidate
+		kept++
+	}
+	if kept == 0 {
+		return defaultFromCommitsSubject
+	}
+	if remaining := len(items) - kept; remaining > 0 {
+		suffix := fmt.Sprintf(" (+%d more)", remaining)
+		if len(subject)+len(suffix) <= maxCommitSubjectLen {
+			subject += suffix
+		}
+	}
+	return subject
+}
+
 // changelogBulletFromGoModDiff derives the `chore:` bullet from the real
 // go.mod change: the go directive bump (if any) plus every direct requirement
 // whose version moved between the base (origin/<default>) and the workdir.
@@ -197,36 +325,13 @@ func changelogBulletFromGoModDiff(
 	baseGoMod []byte,
 	workdir string,
 ) (string, error) {
-	work, err := os.ReadFile(
-		filepath.Join(workdir, "go.mod"),
-	) // #nosec G304 -- workdir is os.TempDir-rooted (setupWorkdir); filename is a constant
-	if err != nil {
-		// No go.mod in the workdir — the update changed something else; emit
-		// the generic dependency bullet rather than failing the run.
-		glog.V(2).Infof("changelog: no go.mod in workdir (%v) — generic bullet", err)
-		return "- chore: update go module dependencies", nil
-	}
-	wf, err := modfile.Parse("go.mod", work, nil)
-	if err != nil {
-		return "", errors.Wrap(ctx, err, "parse workdir go.mod")
-	}
-
-	if len(baseGoMod) == 0 {
-		// No base snapshot — fall back to the scope-neutral generic bullet.
-		return "- chore: update go module dependencies", nil
-	}
-	bf, err := modfile.Parse("go.mod", baseGoMod, nil)
-	if err != nil {
-		return "", errors.Wrap(ctx, err, "parse base go.mod")
-	}
-
-	var parts []string
-	if bf.Go != nil && wf.Go != nil && bf.Go.Version != wf.Go.Version {
-		parts = append(parts, "Go to "+wf.Go.Version)
-	}
-	bumped, err := diffRequireVersions(ctx, bf, wf)
+	goBump, bumped, err := goModDiff(ctx, baseGoMod, workdir)
 	if err != nil {
 		return "", err
+	}
+	var parts []string
+	if goBump != "" {
+		parts = append(parts, goBump)
 	}
 	if len(bumped) > 0 {
 		parts = append(parts, strings.Join(bumped, ", "))
@@ -235,6 +340,50 @@ func changelogBulletFromGoModDiff(
 		return "- chore: update go module dependencies", nil
 	}
 	return "- chore: update " + strings.Join(parts, " and "), nil
+}
+
+// goModDiff returns the go directive bump description ("Go to 1.26.7", or ""
+// when unchanged) and the "path to version" descriptions for every direct
+// requirement whose version moved between the base go.mod (origin/<default>)
+// and the workdir go.mod. Both empty when nothing moved, when the workdir has
+// no go.mod, or when there is no base snapshot.
+func goModDiff(
+	ctx context.Context,
+	baseGoMod []byte,
+	workdir string,
+) (string, []string, error) {
+	work, err := os.ReadFile(
+		filepath.Join(workdir, "go.mod"),
+	) // #nosec G304 -- workdir is os.TempDir-rooted (setupWorkdir); filename is a constant
+	if err != nil {
+		// No go.mod in the workdir — the update changed something else; emit
+		// the generic dependency entry rather than failing the run.
+		glog.V(2).Infof("changelog: no go.mod in workdir (%v) — generic entry", err)
+		return "", nil, nil
+	}
+	wf, err := modfile.Parse("go.mod", work, nil)
+	if err != nil {
+		return "", nil, errors.Wrap(ctx, err, "parse workdir go.mod")
+	}
+
+	if len(baseGoMod) == 0 {
+		// No base snapshot — fall back to the scope-neutral generic entry.
+		return "", nil, nil
+	}
+	bf, err := modfile.Parse("go.mod", baseGoMod, nil)
+	if err != nil {
+		return "", nil, errors.Wrap(ctx, err, "parse base go.mod")
+	}
+
+	goBump := ""
+	if bf.Go != nil && wf.Go != nil && bf.Go.Version != wf.Go.Version {
+		goBump = "Go to " + wf.Go.Version
+	}
+	bumped, err := diffRequireVersions(ctx, bf, wf)
+	if err != nil {
+		return "", nil, err
+	}
+	return goBump, bumped, nil
 }
 
 // diffRequireVersions returns the "path to version" strings for every direct

@@ -88,6 +88,12 @@ type GitOps interface {
 	// base (git rev-list <base>..HEAD) — the branch's own commits.
 	RevList(ctx context.Context, workdir, base string) ([]string, error)
 
+	// CommitSubjects returns the non-merge commit subjects on HEAD that are
+	// not reachable from base (git log --no-merges --format=%s <base>..HEAD).
+	// The review step's from-commits changelog check reads them: a branch whose
+	// subjects carry no feat|fix|perf|revert entry ships no changelog entry.
+	CommitSubjects(ctx context.Context, workdir, base string) ([]string, error)
+
 	// ShowFile returns the content of path at the given ref
 	// (git show <ref>:<path>) — e.g. origin/<default>:CHANGELOG.md.
 	ShowFile(ctx context.Context, workdir, ref, path string) ([]byte, error)

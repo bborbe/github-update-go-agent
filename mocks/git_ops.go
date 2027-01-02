@@ -53,6 +53,21 @@ type GitOps struct {
 		result1 string
 		result2 error
 	}
+	CommitSubjectsStub        func(context.Context, string, string) ([]string, error)
+	commitSubjectsMutex       sync.RWMutex
+	commitSubjectsArgsForCall []struct {
+		arg1 context.Context
+		arg2 string
+		arg3 string
+	}
+	commitSubjectsReturns struct {
+		result1 []string
+		result2 error
+	}
+	commitSubjectsReturnsOnCall map[int]struct {
+		result1 []string
+		result2 error
+	}
 	CommittedFilesStub        func(context.Context, string) ([]string, error)
 	committedFilesMutex       sync.RWMutex
 	committedFilesArgsForCall []struct {
@@ -381,6 +396,72 @@ func (fake *GitOps) CommitReturnsOnCall(i int, result1 string, result2 error) {
 	}
 	fake.commitReturnsOnCall[i] = struct {
 		result1 string
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *GitOps) CommitSubjects(arg1 context.Context, arg2 string, arg3 string) ([]string, error) {
+	fake.commitSubjectsMutex.Lock()
+	ret, specificReturn := fake.commitSubjectsReturnsOnCall[len(fake.commitSubjectsArgsForCall)]
+	fake.commitSubjectsArgsForCall = append(fake.commitSubjectsArgsForCall, struct {
+		arg1 context.Context
+		arg2 string
+		arg3 string
+	}{arg1, arg2, arg3})
+	stub := fake.CommitSubjectsStub
+	fakeReturns := fake.commitSubjectsReturns
+	fake.recordInvocation("CommitSubjects", []interface{}{arg1, arg2, arg3})
+	fake.commitSubjectsMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2, arg3)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *GitOps) CommitSubjectsCallCount() int {
+	fake.commitSubjectsMutex.RLock()
+	defer fake.commitSubjectsMutex.RUnlock()
+	return len(fake.commitSubjectsArgsForCall)
+}
+
+func (fake *GitOps) CommitSubjectsCalls(stub func(context.Context, string, string) ([]string, error)) {
+	fake.commitSubjectsMutex.Lock()
+	defer fake.commitSubjectsMutex.Unlock()
+	fake.CommitSubjectsStub = stub
+}
+
+func (fake *GitOps) CommitSubjectsArgsForCall(i int) (context.Context, string, string) {
+	fake.commitSubjectsMutex.RLock()
+	defer fake.commitSubjectsMutex.RUnlock()
+	argsForCall := fake.commitSubjectsArgsForCall[i]
+	return argsForCall.arg1, argsForCall.arg2, argsForCall.arg3
+}
+
+func (fake *GitOps) CommitSubjectsReturns(result1 []string, result2 error) {
+	fake.commitSubjectsMutex.Lock()
+	defer fake.commitSubjectsMutex.Unlock()
+	fake.CommitSubjectsStub = nil
+	fake.commitSubjectsReturns = struct {
+		result1 []string
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *GitOps) CommitSubjectsReturnsOnCall(i int, result1 []string, result2 error) {
+	fake.commitSubjectsMutex.Lock()
+	defer fake.commitSubjectsMutex.Unlock()
+	fake.CommitSubjectsStub = nil
+	if fake.commitSubjectsReturnsOnCall == nil {
+		fake.commitSubjectsReturnsOnCall = make(map[int]struct {
+			result1 []string
+			result2 error
+		})
+	}
+	fake.commitSubjectsReturnsOnCall[i] = struct {
+		result1 []string
 		result2 error
 	}{result1, result2}
 }
