@@ -6,6 +6,7 @@ package pkg
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -247,22 +248,70 @@ func hasUnreleasedHeading(ctx context.Context, content []byte) bool {
 	return false
 }
 
+// maxCommitSubjectLen bounds the conventional commit subject, which is also
+// the GitHub PR title (hard limit 256 characters) and is rendered by the
+// releaser with the subject text capped at 200 runes. A multi-module sweep is
+// truncated at an item boundary and the dropped items are counted.
+const maxCommitSubjectLen = 200
+
+// commitSubjectPrefix is the conventional prefix of the bump subject. `fix:`
+// is an admitted entry type for the commit-subject filter
+// (feat|fix|perf|revert); `chore:` is not, so a chore subject would silently
+// ship no changelog entry.
+const commitSubjectPrefix = "fix: update "
+
 // CommitSubject returns the conventional commit subject (also the PR title)
 // for a dependency-bump PR on the from-commits changelog path: `fix: update`
 // followed by the Go directive bump (if any) and every direct requirement
 // whose version moved between the base go.mod and the workdir go.mod, e.g.
-// `fix: update github.com/foo/bar to v1.3.0`. `fix:` is an admitted entry type
-// for the commit-subject filter (feat|fix|perf|revert); `chore:` is not, so a
-// chore subject would silently ship no changelog entry.
+// `fix: update github.com/foo/bar to v1.3.0`. The subject is capped at
+// maxCommitSubjectLen at an item boundary so it stays a valid GitHub PR title
+// and is never truncated mid-module by the releaser.
 func CommitSubject(ctx context.Context, workdir string, baseGoMod []byte) (string, error) {
-	parts, err := goModDiffParts(ctx, baseGoMod, workdir)
+	goBump, bumped, err := goModDiff(ctx, baseGoMod, workdir)
 	if err != nil {
 		return "", err
 	}
-	if len(parts) == 0 {
+	items := make([]string, 0, len(bumped)+1)
+	if goBump != "" {
+		items = append(items, goBump)
+	}
+	items = append(items, bumped...)
+	if len(items) == 0 {
 		return defaultFromCommitsSubject, nil
 	}
-	return "fix: update " + strings.Join(parts, " and "), nil
+	return boundedCommitSubject(items), nil
+}
+
+// boundedCommitSubject joins the change items into a `fix: update ...` subject
+// capped at maxCommitSubjectLen: items are added whole while they fit, and the
+// dropped remainder is counted (`(+N more)`). Falls back to the generic subject
+// when not even one item fits.
+func boundedCommitSubject(items []string) string {
+	subject := commitSubjectPrefix
+	kept := 0
+	for _, item := range items {
+		candidate := subject
+		if kept > 0 {
+			candidate += ", "
+		}
+		candidate += item
+		if len(candidate) > maxCommitSubjectLen {
+			break
+		}
+		subject = candidate
+		kept++
+	}
+	if kept == 0 {
+		return defaultFromCommitsSubject
+	}
+	if remaining := len(items) - kept; remaining > 0 {
+		suffix := fmt.Sprintf(" (+%d more)", remaining)
+		if len(subject)+len(suffix) <= maxCommitSubjectLen {
+			subject += suffix
+		}
+	}
+	return subject
 }
 
 // changelogBulletFromGoModDiff derives the `chore:` bullet from the real
@@ -276,9 +325,16 @@ func changelogBulletFromGoModDiff(
 	baseGoMod []byte,
 	workdir string,
 ) (string, error) {
-	parts, err := goModDiffParts(ctx, baseGoMod, workdir)
+	goBump, bumped, err := goModDiff(ctx, baseGoMod, workdir)
 	if err != nil {
 		return "", err
+	}
+	var parts []string
+	if goBump != "" {
+		parts = append(parts, goBump)
+	}
+	if len(bumped) > 0 {
+		parts = append(parts, strings.Join(bumped, ", "))
 	}
 	if len(parts) == 0 {
 		return "- chore: update go module dependencies", nil
@@ -286,16 +342,16 @@ func changelogBulletFromGoModDiff(
 	return "- chore: update " + strings.Join(parts, " and "), nil
 }
 
-// goModDiffParts returns the change descriptions ("Go to 1.26.7",
-// "github.com/foo/bar to v1.3.0") for every go directive and direct
-// requirement whose version moved between the base go.mod
-// (origin/<default>) and the workdir go.mod. Empty when nothing moved, when
-// the workdir has no go.mod, or when there is no base snapshot.
-func goModDiffParts(
+// goModDiff returns the go directive bump description ("Go to 1.26.7", or ""
+// when unchanged) and the "path to version" descriptions for every direct
+// requirement whose version moved between the base go.mod (origin/<default>)
+// and the workdir go.mod. Both empty when nothing moved, when the workdir has
+// no go.mod, or when there is no base snapshot.
+func goModDiff(
 	ctx context.Context,
 	baseGoMod []byte,
 	workdir string,
-) ([]string, error) {
+) (string, []string, error) {
 	work, err := os.ReadFile(
 		filepath.Join(workdir, "go.mod"),
 	) // #nosec G304 -- workdir is os.TempDir-rooted (setupWorkdir); filename is a constant
@@ -303,34 +359,31 @@ func goModDiffParts(
 		// No go.mod in the workdir — the update changed something else; emit
 		// the generic dependency entry rather than failing the run.
 		glog.V(2).Infof("changelog: no go.mod in workdir (%v) — generic entry", err)
-		return nil, nil
+		return "", nil, nil
 	}
 	wf, err := modfile.Parse("go.mod", work, nil)
 	if err != nil {
-		return nil, errors.Wrap(ctx, err, "parse workdir go.mod")
+		return "", nil, errors.Wrap(ctx, err, "parse workdir go.mod")
 	}
 
 	if len(baseGoMod) == 0 {
 		// No base snapshot — fall back to the scope-neutral generic entry.
-		return nil, nil
+		return "", nil, nil
 	}
 	bf, err := modfile.Parse("go.mod", baseGoMod, nil)
 	if err != nil {
-		return nil, errors.Wrap(ctx, err, "parse base go.mod")
+		return "", nil, errors.Wrap(ctx, err, "parse base go.mod")
 	}
 
-	var parts []string
+	goBump := ""
 	if bf.Go != nil && wf.Go != nil && bf.Go.Version != wf.Go.Version {
-		parts = append(parts, "Go to "+wf.Go.Version)
+		goBump = "Go to " + wf.Go.Version
 	}
 	bumped, err := diffRequireVersions(ctx, bf, wf)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	if len(bumped) > 0 {
-		parts = append(parts, strings.Join(bumped, ", "))
-	}
-	return parts, nil
+	return goBump, bumped, nil
 }
 
 // diffRequireVersions returns the "path to version" strings for every direct

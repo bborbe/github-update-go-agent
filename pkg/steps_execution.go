@@ -1026,6 +1026,14 @@ func (s *executionStep) ensureHandWrittenChangelog(
 	changed []string,
 ) ([]string, error) {
 	if fromCommits {
+		// The from-commits entry is the commit subject: the PR must not carry
+		// a CHANGELOG.md edit, so a stray model edit stays out of the commit.
+		if containsPath(changed, changelogFileName) {
+			glog.Warningf(
+				"execution: from-commits target — dropping CHANGELOG.md from the commit pathspec",
+			)
+			return dropPaths(changed, []string{changelogFileName}), nil
+		}
 		return changed, nil
 	}
 	if _, err := os.Stat(workdir); err != nil {
@@ -1035,6 +1043,16 @@ func (s *executionStep) ensureHandWrittenChangelog(
 		return nil, err
 	}
 	return s.ops.ChangedFiles(ctx, workdir)
+}
+
+// containsPath reports whether paths carries target.
+func containsPath(paths []string, target string) bool {
+	for _, p := range paths {
+		if p == target {
+			return true
+		}
+	}
+	return false
 }
 
 // commitSubjectFor returns the commit subject (also the PR title) for the
@@ -1049,12 +1067,21 @@ func (s *executionStep) commitSubjectFor(
 	workdir, defaultBranch string,
 	baseGoMod []byte,
 ) (subject string, fromCommits bool, err error) {
-	cfgBytes, _ := s.ops.ShowFile(
+	cfgBytes, cfgErr := s.ops.ShowFile(
 		ctx, workdir, "origin/"+defaultBranch, maintainerConfigFileName,
 	)
-	changelog, _ := os.ReadFile(
+	if cfgErr != nil {
+		glog.V(2).Infof(
+			"execution: read %s failed (hand-written changelog path): %v",
+			maintainerConfigFileName, cfgErr,
+		)
+	}
+	changelog, changelogErr := os.ReadFile(
 		filepath.Join(workdir, changelogFileName),
 	) // #nosec G304 -- workdir is os.TempDir-rooted; filename is a constant
+	if changelogErr != nil && !os.IsNotExist(changelogErr) {
+		glog.V(2).Infof("execution: read CHANGELOG.md failed: %v", changelogErr)
+	}
 	if !FromCommitsChangelog(ctx, cfgBytes, changelog) {
 		return prTitle, false, nil
 	}

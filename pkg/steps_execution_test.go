@@ -488,6 +488,17 @@ var _ = Describe("ExecutionStep", func() {
 				Expect(ops.ChangedFilesCallCount()).To(Equal(1))
 			},
 		)
+
+		It("drops a stray CHANGELOG.md edit from the commit pathspec", func() {
+			ops.ChangedFilesReturns([]string{"go.mod", "go.sum", "CHANGELOG.md"}, nil)
+			ops.CommittedFilesReturns([]string{"go.mod", "go.sum"}, nil)
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+			Expect(ops.CommitCallCount()).To(Equal(1))
+			_, _, _, paths := ops.CommitArgsForCall(0)
+			Expect(paths).To(Equal([]string{"go.mod", "go.sum"}))
+		})
 	})
 
 	Describe("non-master default branch", func() {

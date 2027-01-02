@@ -6,6 +6,7 @@ package pkg_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -251,7 +252,28 @@ var _ = Describe("CommitSubject", func() {
 		Expect(err).To(BeNil())
 		Expect(
 			subject,
-		).To(Equal("fix: update Go to 1.26.7 and github.com/foo/bar to v1.3.0"))
+		).To(Equal("fix: update Go to 1.26.7, github.com/foo/bar to v1.3.0"))
+	})
+
+	It("caps a multi-module sweep at the subject limit and counts the dropped items", func() {
+		var baseReqs, workReqs strings.Builder
+		for i := 0; i < 12; i++ {
+			fmt.Fprintf(&baseReqs, "\tgithub.com/example/module%02d v1.0.0\n", i)
+			fmt.Fprintf(&workReqs, "\tgithub.com/example/module%02d v1.1.0\n", i)
+		}
+		writeGoMod(
+			"module example.com/x\n\ngo 1.26.6\n\nrequire (\n" + workReqs.String() + ")\n",
+		)
+		subject, err := pkg.CommitSubject(
+			ctx,
+			workdir,
+			[]byte("module example.com/x\n\ngo 1.26.6\n\nrequire (\n"+baseReqs.String()+")\n"),
+		)
+		Expect(err).To(BeNil())
+		Expect(len(subject)).To(BeNumerically("<=", 200))
+		Expect(subject).To(HavePrefix("fix: update github.com/example/module00 to v1.1.0"))
+		Expect(subject).To(HaveSuffix(" more)"))
+		Expect(subject).NotTo(ContainSubstring("module11"))
 	})
 
 	It("falls back to the generic fix: subject when nothing moved", func() {

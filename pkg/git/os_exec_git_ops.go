@@ -472,6 +472,7 @@ func (g *osExecGitOps) logSubjects(
 			subjects = append(subjects, trimmed)
 		}
 	}
+	glog.V(2).Infof("git log %s: %d commit subjects", rangeSpec, len(subjects))
 	return subjects, nil
 }
 
@@ -502,6 +503,11 @@ func (g *osExecGitOps) mergeCommitFor(
 	}
 	var merges []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		select {
+		case <-ctx.Done():
+			return "", errors.Wrap(ctx, ctx.Err(), "git log merge lookup cancelled")
+		default:
+		}
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			merges = append(merges, trimmed)
 		}

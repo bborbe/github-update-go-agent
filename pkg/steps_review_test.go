@@ -725,6 +725,30 @@ var _ = Describe("ReviewStep", func() {
 			Expect(review.Checks.ChangelogUnreleased).To(BeFalse())
 			Expect(review.Notes).To(ContainSubstring("read branch commit subjects failed"))
 		})
+
+		It("approves when a conventional subject follows a non-conventional one", func() {
+			ops.CommitSubjectsReturns(
+				[]string{"update go module dependencies", "fix(scope)!: bump module"},
+				nil,
+			)
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+			review, err := agentlib.ExtractSection[pkg.ReviewOutput](ctx, md, "## Review")
+			Expect(err).To(BeNil())
+			Expect(review.Checks.ChangelogUnreleased).To(BeTrue())
+			Expect(review.Approved).To(BeTrue())
+		})
+
+		It("approves a scoped breaking subject", func() {
+			ops.CommitSubjectsReturns([]string{"feat(api): add flag"}, nil)
+			result, err := step.Run(ctx, md)
+			Expect(err).To(BeNil())
+			Expect(result.Status).To(Equal(agentlib.AgentStatusDone))
+			review, err := agentlib.ExtractSection[pkg.ReviewOutput](ctx, md, "## Review")
+			Expect(err).To(BeNil())
+			Expect(review.Checks.ChangelogUnreleased).To(BeTrue())
+		})
 	})
 
 	Describe("CHANGELOG finalized a new version header", func() {

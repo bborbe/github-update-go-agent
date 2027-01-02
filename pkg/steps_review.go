@@ -360,9 +360,15 @@ func (s *reviewStep) checkChangelog(
 		*notes = append(*notes, "read CHANGELOG.md failed: "+readErr.Error())
 		return
 	}
-	cfgBytes, _ := s.ops.ShowFile(
+	cfgBytes, cfgErr := s.ops.ShowFile(
 		ctx, workdir, "origin/"+defaultBranch, maintainerConfigFileName,
 	)
+	if cfgErr != nil {
+		glog.V(2).Infof(
+			"ai_review: read %s failed (hand-written changelog path): %v",
+			maintainerConfigFileName, cfgErr,
+		)
+	}
 	if FromCommitsChangelog(ctx, cfgBytes, branchContent) {
 		// A from-commits repo needs no CHANGELOG.md edit — and may carry no
 		// CHANGELOG.md at all; the commit subject is the entry.
